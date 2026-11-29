@@ -7,7 +7,7 @@ A fast download manager for Windows, written from scratch in Rust (engine and co
 ## Download
 
 - **DasIDM for Windows 10/11:** the installer is on the [Releases page](https://github.com/ApurvDas/dasidm/releases/latest) (`DasIDM_<version>_x64-setup.exe`). It installs for your Windows user only, so it needs no admin rights. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC": click **More info → Run anyway**. Each release lists the installer's SHA-256 so you can check it.
-- **Firefox add-on, "DasIDM – Download Manager":** on addons.mozilla.org (the link follows once Mozilla has reviewed it). It needs DasIDM installed.
+- **Firefox add-on:** [DasIDM on Firefox Add-ons](https://addons.mozilla.org/firefox/addon/9c9e5ee628b94892b981/). Install it from there: Firefox only installs add-ons that Mozilla has signed, so a ZIP of this repository won't work. It needs DasIDM installed.
 
 ## What it does
 

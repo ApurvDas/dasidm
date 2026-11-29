@@ -346,12 +346,28 @@ fn open_extension_folder() -> Res<()> {
 }
 
 /// The add-on's page on Firefox Add-ons, opened in the default browser. A fixed address,
-/// never one from the page: until the listing is live it is the store's search for DasIDM.
-const ADDON_PAGE: &str = "https://addons.mozilla.org/firefox/search/?q=DasIDM";
+/// never one from the page.
+const ADDON_PAGE: &str = "https://addons.mozilla.org/firefox/addon/9c9e5ee628b94892b981/";
 
 #[tauri::command]
 fn open_addon_page() -> Res<()> {
-    std::process::Command::new("explorer").arg(ADDON_PAGE).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_in_browser(ADDON_PAGE)
+}
+
+/// Open a web address in the default browser. `explorer <url>` is not reliable for this: for
+/// some addresses (search links with a query) it opens a folder instead, so this asks the shell
+/// directly. Only https addresses built in Rust reach here.
+fn open_in_browser(url: &str) -> Res<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if !url.starts_with("https://") {
+        return Err("Not a web address".into());
+    }
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    // Above 32 means success (the value is a legacy HINSTANCE, not a real handle).
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    if r as isize > 32 { Ok(()) } else { Err(format!("Couldn't open the browser (error {})", r as isize)) }
 }
 
 /// The public details of a Spotify / Amazon Music share link, for the music card.
@@ -371,7 +387,7 @@ fn music_stores() -> Vec<das_core::music::Store> {
 #[tauri::command]
 fn open_store_search(app: State<'_, App>, store: String, query: String) -> Res<()> {
     let url = app.core.store_search_url(&store, &query).ok_or_else(|| "Unknown store or empty search".to_string())?;
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_in_browser(&url)
 }
 
 fn now_ms() -> u64 {

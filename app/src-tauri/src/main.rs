@@ -346,8 +346,8 @@ fn open_extension_folder() -> Res<()> {
 }
 
 /// The add-on's page on Firefox Add-ons, opened in the default browser. A fixed address,
-/// never one from the page: until the listing is live it is the store's search for DasIDM.
-const ADDON_PAGE: &str = "https://addons.mozilla.org/firefox/search/?q=DasIDM";
+/// never one from the page.
+const ADDON_PAGE: &str = "https://addons.mozilla.org/firefox/addon/9c9e5ee628b94892b981/";
 
 #[tauri::command]
 fn open_addon_page() -> Res<()> {

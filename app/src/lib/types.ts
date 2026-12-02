@@ -251,6 +251,8 @@ export interface Settings {
   seedRatio: number;
   seedMinutes: number;
   defaultTrackers: string;
+  /** The welcome tour was shown or skipped (false only on a fresh install). */
+  welcomed: boolean;
 }
 
 /** The torrent upload cap while downloading, and the upload speed it's learned from. */

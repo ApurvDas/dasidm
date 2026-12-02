@@ -360,7 +360,36 @@ const ADDON_PAGE: &str = "https://addons.mozilla.org/firefox/addon/9c9e5ee628b94
 
 #[tauri::command]
 fn open_addon_page() -> Res<()> {
+    // Only Firefox can install it, and the default browser is often another one: open the
+    // page in Firefox when it is installed.
+    if let Some(firefox) = firefox_exe()
+        && std::process::Command::new(firefox).arg(ADDON_PAGE).spawn().is_ok()
+    {
+        return Ok(());
+    }
     open_in_browser(ADDON_PAGE)
+}
+
+/// Firefox's program, from Windows' "App Paths" (per user, then for everyone), else its usual place.
+fn firefox_exe() -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let key: Vec<u16> = r"Software\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe".encode_utf16().chain(Some(0)).collect();
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut buf = vec![0u16; 1024];
+        let mut len = (buf.len() * 2) as u32;
+        let rc = unsafe { RegGetValueW(root, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) };
+        if rc == ERROR_SUCCESS {
+            let path = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]).trim_matches('"'));
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    [r"C:\Program Files\Mozilla Firefox\firefox.exe", r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe"]
+        .iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.is_file())
 }
 
 /// Open a web address in the default browser. `explorer <url>` is not reliable for this: for

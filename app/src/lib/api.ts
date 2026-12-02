@@ -73,12 +73,13 @@ export const api = {
   seed: (ids: string[]) => invokeImpl<void>('seed', { ids }),
   pickTorrentFile: () => invokeImpl<string | null>('pick_torrent_file'),
   registerTorrentHandler: () => invokeImpl<void>('register_torrent_handler'),
-  /** A link handed over (command line, Firefox), waiting for the Add sheet. */
-  takePendingAdd: () => invokeImpl<PendingAdd | null>('take_pending_add'),
-  onOpenAdd: async (cb: (p: PendingAdd) => void) => {
+  /** Links handed over (command line, Firefox), waiting for the Add sheet, oldest first. */
+  takePendingAdds: () => invokeImpl<PendingAdd[]>('take_pending_adds'),
+  /** A link is waiting: take it with takePendingAdds. */
+  onOpenAdd: async (cb: () => void) => {
     if (!inTauri) return;
     const event = await import('@tauri-apps/api/event');
-    await event.listen<PendingAdd>('open-add', (e) => cb(e.payload));
+    await event.listen('open-add', () => cb());
   },
   // Firefox
   browserStatus: () => invokeImpl<BrowserStatus>('browser_status'),

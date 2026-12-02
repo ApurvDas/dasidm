@@ -12,9 +12,10 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub const HOST_NAME: &str = "dev.dasidm.host";
@@ -192,6 +193,63 @@ impl BrowserDownload {
     }
 }
 
+/// Links waiting for the Add sheet, oldest first: Firefox hand-offs, links from the command line,
+/// dropped .torrent files. Several can arrive while one sheet is open; each gets its own sheet in
+/// turn. A Firefox hand-off also waits here for the page to take it: only then is Firefox told
+/// to drop its own copy, so a download is never lost between the two.
+#[derive(Default)]
+pub struct Handoffs {
+    queue: VecDeque<(u64, PendingAdd)>,
+    waiters: HashMap<u64, mpsc::Sender<()>>,
+    next: u64,
+}
+
+impl Handoffs {
+    /// Queue a link for the Add sheet.
+    pub fn push(&mut self, p: PendingAdd) -> u64 {
+        self.next += 1;
+        self.queue.push_back((self.next, p));
+        self.next
+    }
+
+    /// Queue a link and get told when the page has taken it.
+    pub fn push_waiting(&mut self, p: PendingAdd) -> (u64, mpsc::Receiver<()>) {
+        let id = self.push(p);
+        let (tx, rx) = mpsc::channel();
+        self.waiters.insert(id, tx);
+        (id, rx)
+    }
+
+    /// Everything queued, for the page (which shows them one after another).
+    pub fn take_all(&mut self) -> Vec<PendingAdd> {
+        self.queue
+            .drain(..)
+            .map(|(id, p)| {
+                if let Some(tx) = self.waiters.remove(&id) {
+                    let _ = tx.send(());
+                }
+                p
+            })
+            .collect()
+    }
+
+    /// Take back a link the page hasn't taken yet. False if it already has it.
+    pub fn withdraw(&mut self, id: u64) -> bool {
+        self.waiters.remove(&id);
+        match self.queue.iter().position(|(i, _)| *i == id) {
+            Some(at) => {
+                self.queue.remove(at);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// How long a Firefox hand-off waits for DasIDM's window to take it (a cold window start
+/// included) before Firefox is told to keep the download itself.
+pub const HANDOFF_WAIT: Duration = Duration::from_secs(10);
+
 pub type Handler = Arc<dyn Fn(Request) -> Value + Send + Sync>;
 
 /// Answer the helper's messages until DasIDM exits.
@@ -216,7 +274,8 @@ async fn answer(pipe: tokio::net::windows::named_pipe::NamedPipeServer, handler:
     let mut line = String::new();
     tokio::io::BufReader::new(r.take(MAX_FRAME as u64)).read_line(&mut line).await?;
     let reply = match serde_json::from_str::<Request>(line.trim_end()) {
-        Ok(req) => handler(req),
+        // A download waits (up to HANDOFF_WAIT) for the window to take it: off the async threads.
+        Ok(req) => tokio::task::spawn_blocking(move || handler(req)).await.unwrap_or_else(|_| json!({ "ok": false, "error": "DasIDM failed" })),
         Err(_) => json!({ "ok": false, "error": "unknown message" }),
     };
     w.write_all(format!("{reply}\n").as_bytes()).await?;
@@ -369,6 +428,51 @@ mod tests {
         assert!(d("file:///C:/Windows/win.ini").into_pending().is_err());
         assert!(d("javascript:alert(1)").into_pending().is_err());
         assert!(d("https://a b").into_pending().is_err());
+    }
+
+    #[test]
+    fn hand_offs_queue_and_wait_for_the_page() {
+        let mut h = Handoffs::default();
+        let (a, ra) = h.push_waiting(PendingAdd::link("https://example.org/a.zip"));
+        let (b, rb) = h.push_waiting(PendingAdd::link("https://example.org/b.zip"));
+        h.push(PendingAdd::link("magnet:?xt=urn:btih:abc"));
+        assert!(ra.try_recv().is_err(), "nothing taken yet");
+        // The page takes all three, oldest first, and both waiting hand-offs hear about it.
+        let urls: Vec<_> = h.take_all().into_iter().map(|p| p.url).collect();
+        assert_eq!(urls, ["https://example.org/a.zip", "https://example.org/b.zip", "magnet:?xt=urn:btih:abc"]);
+        assert!(ra.try_recv().is_ok() && rb.try_recv().is_ok());
+        assert!(!h.withdraw(a) && !h.withdraw(b), "taken already: Firefox may drop its copy");
+        // Nobody took it in time: it comes back out, so Firefox keeps the download.
+        let (c, rc) = h.push_waiting(PendingAdd::link("https://example.org/c.zip"));
+        assert!(rc.recv_timeout(Duration::from_millis(20)).is_err());
+        assert!(h.withdraw(c));
+        assert!(h.take_all().is_empty(), "a withdrawn link never opens later");
+    }
+
+    #[test]
+    fn a_slow_handler_does_not_hold_up_others() {
+        let pipe = format!(r"\\.\pipe\dasidm-test-slow-{}", std::process::id());
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let handler: Handler = Arc::new(|req| match req {
+            Request::Ping => json!({ "ok": true }),
+            Request::Download(_) => {
+                std::thread::sleep(Duration::from_millis(1500));
+                json!({ "accepted": true })
+            }
+        });
+        let p = pipe.clone();
+        rt.spawn(async move { serve(p, handler).await.unwrap() });
+        std::thread::sleep(Duration::from_millis(100));
+        let slow = {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || relay(&pipe, &json!({ "type": "download", "url": "https://example.org/x" }), false).unwrap())
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        let t = Instant::now();
+        assert_eq!(relay(&pipe, &json!({ "type": "ping" }), false).unwrap()["ok"], true);
+        assert!(t.elapsed() < Duration::from_millis(1000), "a ping answers while a download waits");
+        assert_eq!(slow.join().unwrap()["accepted"], true);
+        rt.shutdown_background();
     }
 
     #[test]

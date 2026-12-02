@@ -28,7 +28,11 @@
       <span class="num"><input id="minMb" type="number" min="0" step="1" /> MB</span>
     </label>
 
-    <footer id="last" class="last">Nothing handed over yet.</footer>
+    <section class="recent" aria-labelledby="recent-title">
+      <h2 id="recent-title">Recent downloads</h2>
+      <ol id="recent"></ol>
+      <p id="none" class="none">Nothing downloaded since Firefox started.</p>
+    </section>
     <script src="popup.js"></script>
   </body>
 </html>

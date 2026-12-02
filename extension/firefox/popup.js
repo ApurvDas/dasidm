@@ -21,7 +21,29 @@ async function refresh() {
   $('enabled').checked = !!s.settings.enabled;
   $('privateToo').checked = !!s.settings.privateToo;
   $('minMb').value = String(s.settings.minMb || 0);
-  if (s.last) $('last').textContent = `Last: ${s.last.name} · ${new Date(s.last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  showRecent(s.recent || []);
+}
+
+/** Each download since Firefox started: where it went, and why. */
+function showRecent(recent) {
+  const list = $('recent');
+  list.replaceChildren();
+  $('none').hidden = recent.length > 0;
+  for (const r of recent) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = r.name;
+    name.title = r.name;
+    const to = document.createElement('span');
+    to.className = `to ${r.what}`;
+    to.textContent = r.what === 'dasidm' ? 'DasIDM' : 'Firefox';
+    const why = document.createElement('span');
+    why.className = 'why';
+    why.textContent = `${r.why} · ${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    li.append(name, to, why);
+    list.append(li);
+  }
 }
 
 for (const id of ['enabled', 'privateToo']) {

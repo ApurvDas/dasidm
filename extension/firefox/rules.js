@@ -93,7 +93,7 @@
     return { grab: true, reason: attach ? 'sent as a file' : `a ${mime} file` };
   }
 
-  const api = { header, isAttachment, mimeOf, viewable, filenameFromDisposition, filenameFromUrl, shouldGrab };
+  const api = { header, isAttachment, mimeOf, viewable, filenameFromDisposition, filenameFromUrl, cleanName: clean, shouldGrab };
   root.DasRules = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

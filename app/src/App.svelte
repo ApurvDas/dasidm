@@ -22,24 +22,20 @@
 
   onMount(() => {
     if (!inTauri) document.body.classList.add('preview');
-    // A link handed to DasIDM (command line, second launch, Firefox) opens the Add sheet.
-    const openAdd = (p: PendingAdd) => {
-      api.takePendingAdd().catch(() => null);
-      app.addFrom = p.from || p.headers?.length ? p : null;
-      app.addSeq++;
-      app.adding = p.url;
+    // Links handed to DasIDM (command line, second launch, Firefox) wait in a queue; each gets
+    // the Add sheet in turn. Taking them is what tells Firefox it may drop its own copy.
+    const pull = async () => {
+      const got = await api.takePendingAdds().catch(() => [] as PendingAdd[]);
+      if (got.length) app.addQueue.push(...got);
     };
-    api.onOpenAdd(openAdd);
+    api.onOpenAdd(pull);
     api.onOpenConvert((paths) => {
       app.adding = false;
       app.convert = paths;
     });
     init().then(async () => {
       ready = true;
-      if (inTauri) {
-        const pending = await api.takePendingAdd().catch(() => null);
-        if (pending) openAdd(pending);
-      }
+      if (inTauri) await pull();
       // Design preview only (synthetic data): ?select=<id>&parts opens a state for review captures.
       if (!inTauri) {
         const q = new URLSearchParams(location.search);
@@ -49,15 +45,28 @@
         if (q.has('add')) app.adding = q.get('add') || true;
         // ?convert previews the convert sheet with a sample album.
         if (q.has('convert')) app.convert = ['C:\\Users\\you\\Music\\Harbour Lights - Night Shift'];
-        // ?firefox previews a download Firefox handed over.
+        // ?firefox previews a download Firefox handed over (?firefox=3: three at once).
         if (q.has('firefox')) {
-          openAdd({ url: 'https://downloads.example.org/files/Setup-Studio-2026.exe?token=a81f', headers: [['Cookie', 'session=1']], fileName: 'Setup-Studio-2026.exe', size: 1.42 * 1024 ** 3, from: 'Firefox' });
+          const n = Number(q.get('firefox')) || 1;
+          for (let i = 1; i <= n; i++) {
+            const file = n > 1 ? `Setup-Studio-2026-part${i}.exe` : 'Setup-Studio-2026.exe';
+            app.addQueue.push({ url: `https://downloads.example.org/files/${file}?token=a81f`, headers: [['Cookie', 'session=1']], fileName: file, size: 1.42 * 1024 ** 3, from: 'Firefox' });
+          }
         }
       }
     });
     const open = (e: Event) => run(api.openFile((e as CustomEvent<string>).detail));
     window.addEventListener('das:open', open);
     return () => window.removeEventListener('das:open', open);
+  });
+
+  // The next handed-over link gets the Add sheet as soon as none is open.
+  $effect(() => {
+    if (app.adding || !app.addQueue.length) return;
+    const p = app.addQueue.shift()!;
+    app.addFrom = p.from || p.headers?.length ? p : null;
+    app.addSeq++;
+    app.adding = p.url;
   });
 
   const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));

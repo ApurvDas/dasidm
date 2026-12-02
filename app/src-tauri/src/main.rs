@@ -17,7 +17,8 @@ struct App {
     core: Manager,
     /// A link waiting for the window to open the Add sheet with it (a video page, a torrent,
     /// or a download Firefox handed over).
-    pending_add: parking_lot::Mutex<Option<PendingAdd>>,
+    /// Links waiting for the Add sheet (Firefox hand-offs, command line, dropped torrents).
+    handoffs: parking_lot::Mutex<browser_host::Handoffs>,
     /// When the Firefox extension last reached DasIDM (ms since 1970, 0 = never this run).
     browser_seen: AtomicU64,
     browser_reg: parking_lot::Mutex<Option<Registration>>,
@@ -306,10 +307,18 @@ fn register_torrent_handler() -> Res<()> {
     Ok(())
 }
 
-/// A link handed over (command line, Firefox) that needs the Add sheet.
+/// Links handed over (command line, Firefox) that need the Add sheet, oldest first. Taking them
+/// is what tells a waiting Firefox hand-off that DasIDM has it.
 #[tauri::command]
-fn take_pending_add(app: State<'_, App>) -> Option<PendingAdd> {
-    app.pending_add.lock().take()
+fn take_pending_adds(app: State<'_, App>) -> Vec<PendingAdd> {
+    app.handoffs.lock().take_all()
+}
+
+/// Queue a link for the Add sheet and wake the window.
+fn queue_add(app: &AppHandle, p: PendingAdd) {
+    app.state::<App>().handoffs.lock().push(p);
+    show_main(app);
+    let _ = app.emit("open-add", ());
 }
 
 #[derive(serde::Serialize)]
@@ -404,13 +413,19 @@ fn browser_handler(handle: AppHandle) -> browser_host::Handler {
             Request::Ping => serde_json::json!({ "ok": true, "app": "DasIDM", "version": env!("CARGO_PKG_VERSION") }),
             Request::Download(d) => match d.into_pending() {
                 Ok(p) => {
-                    *app.pending_add.lock() = Some(p.clone());
+                    // Firefox drops its own copy only once the window has taken the link, so a
+                    // download can't fall between the two. No window in time: Firefox keeps it.
+                    let (id, taken) = app.handoffs.lock().push_waiting(p);
                     let h = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
                         show_main(&h);
-                        let _ = h.emit("open-add", p);
+                        let _ = h.emit("open-add", ());
                     });
-                    serde_json::json!({ "accepted": true })
+                    if taken.recv_timeout(browser_host::HANDOFF_WAIT).is_ok() || !app.handoffs.lock().withdraw(id) {
+                        serde_json::json!({ "accepted": true })
+                    } else {
+                        serde_json::json!({ "accepted": false, "error": "DasIDM's window didn't open in time" })
+                    }
                 }
                 Err(e) => serde_json::json!({ "accepted": false, "error": e }),
             },
@@ -444,6 +459,13 @@ fn show_main(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        // Windows may refuse to bring it in front of the app in use: flash it in the taskbar.
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if w.is_focused().is_ok_and(|f| !f) {
+                let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+            }
+        });
         return;
     }
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -472,9 +494,7 @@ fn show_main(app: &AppHandle) {
 fn add_urls(app: &AppHandle, args: &[String]) {
     // A magnet link or a .torrent file opens the Add sheet with its file list.
     if let Some(t) = args.iter().skip(1).find(|a| das_core::is_torrent_link(a)) {
-        *app.state::<App>().pending_add.lock() = Some(PendingAdd::link(t.clone()));
-        show_main(app);
-        let _ = app.emit("open-add", PendingAdd::link(t.clone()));
+        queue_add(app, PendingAdd::link(t.clone()));
     }
     let mut urls: Vec<String> = args
         .iter()
@@ -485,9 +505,7 @@ fn add_urls(app: &AppHandle, args: &[String]) {
     // it: open the Add sheet with it instead of saving the page.
     if let Some(i) = urls.iter().position(|u| das_core::video::is_video_site(u) || das_core::music::parse_link(u).is_some()) {
         let link = urls.remove(i);
-        *app.state::<App>().pending_add.lock() = Some(PendingAdd::link(link.clone()));
-        show_main(app);
-        let _ = app.emit("open-add", PendingAdd::link(link));
+        queue_add(app, PendingAdd::link(link));
     }
     if urls.is_empty() {
         return;
@@ -547,7 +565,7 @@ fn main() {
             open_folder,
             clipboard_link,
             pick_folder,
-            take_pending_add,
+            take_pending_adds,
             tools_status,
             install_tools,
             update_tools,
@@ -600,7 +618,7 @@ fn main() {
             tauri::async_runtime::spawn(core.clone().run());
             app.manage(App {
                 core,
-                pending_add: parking_lot::Mutex::new(None),
+                handoffs: parking_lot::Mutex::new(browser_host::Handoffs::default()),
                 browser_seen: AtomicU64::new(0),
                 browser_reg: parking_lot::Mutex::new(None),
             });
@@ -651,7 +669,7 @@ fn main() {
             // A .torrent file dropped on the window opens it in the Add sheet.
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if let Some(p) = paths.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))) {
-                    let _ = window.app_handle().emit("open-add", PendingAdd::link(p.to_string_lossy()));
+                    queue_add(window.app_handle(), PendingAdd::link(p.to_string_lossy()));
                 } else {
                     // Music files or folders dropped on the window: open the convert sheet with them.
                     let music: Vec<String> = paths

@@ -26,6 +26,15 @@ const sent = new Map();
 const bypass = new Map();
 /** Links DasIDM just took: Firefox must not also download them. */
 const taken = new Map();
+/** Files a form sent (POST): DasIDM can only fetch a link again, so Firefox keeps those. */
+const posted = new Map();
+/** File names a page gave its links (<a download="name">), by link, for a few seconds. */
+const named = new Map();
+
+function givenName(url) {
+  const n = named.get(url);
+  return n && Date.now() - n.at < 15000 ? n.name : undefined;
+}
 
 const fresh = (map, url, ms) => {
   const t = map.get(url);
@@ -34,9 +43,30 @@ const fresh = (map, url, ms) => {
   return false;
 };
 
+/** Longest wait for DasIDM: starting it from nothing (8 s) plus opening its window (10 s). */
+const NATIVE_TIMEOUT = 25000;
+
+/** The last downloads and what became of them, newest first, for the popup's Recent list. */
+const RECENT_MAX = 20;
+let noting = Promise.resolve();
+function note(name, what, why) {
+  noting = noting
+    .then(async () => {
+      const { recent = [] } = await browser.storage.session.get('recent');
+      recent.unshift({ name, what, why, at: Date.now() });
+      await browser.storage.session.set({ recent: recent.slice(0, RECENT_MAX) });
+    })
+    .catch(() => {});
+}
+
 async function native(msg) {
+  let timer;
   try {
-    const reply = await browser.runtime.sendNativeMessage(HOST, msg);
+    const answer = browser.runtime.sendNativeMessage(HOST, msg);
+    const late = new Promise((_, fail) => {
+      timer = setTimeout(() => fail(new Error('DasIDM took too long to answer')), NATIVE_TIMEOUT);
+    });
+    const reply = await Promise.race([answer, late]);
     status.connected = true;
     status.error = null;
     if (reply && reply.version) status.version = reply.version;
@@ -45,6 +75,8 @@ async function native(msg) {
     status.connected = false;
     status.error = String((e && e.message) || e);
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -69,16 +101,22 @@ async function handOff(d) {
     cookie: d.cookie,
     userAgent: navigator.userAgent,
   };
+  const name = d.fileName || R.filenameFromUrl(d.url) || d.url;
   try {
     const reply = await native(msg);
     const ok = !!(reply && reply.accepted);
     if (ok) {
       taken.set(d.url, Date.now());
-      status.last = { name: d.fileName || R.filenameFromUrl(d.url) || d.url, at: Date.now() };
+      status.last = { name, at: Date.now() };
+      note(name, 'dasidm', 'sent to DasIDM');
+    } else {
+      note(name, 'firefox', `DasIDM didn't take it${reply && reply.error ? `: ${reply.error}` : ''}`);
     }
     return ok;
-  } catch {
-    return false; // DasIDM isn't reachable: Firefox keeps the download
+  } catch (e) {
+    // DasIDM isn't reachable: Firefox keeps the download.
+    note(name, 'firefox', `DasIDM isn't reachable (${(e && e.message) || e})`);
+    return false;
   }
 }
 
@@ -116,10 +154,14 @@ browser.webRequest.onHeadersReceived.addListener(
       },
       settings,
     );
+    if (d.method && d.method !== 'GET') {
+      posted.set(d.url, Date.now());
+      if (posted.size > 100) posted.delete(posted.keys().next().value);
+    }
     if (!verdict.grab) return {};
     const ok = await handOff({
       url: d.url,
-      fileName: R.filenameFromDisposition(disposition) || R.filenameFromUrl(d.url),
+      fileName: R.filenameFromDisposition(disposition) || givenName(d.url) || R.filenameFromUrl(d.url),
       size,
       referrer: req.referrer || d.originUrl,
       cookie: req.cookie || (await cookieHeader(d.url, d.incognito)),
@@ -152,6 +194,10 @@ browser.downloads.onCreated.addListener(async (item) => {
     return;
   }
   if (item.byExtensionId === browser.runtime.id) return;
+  if (fresh(posted, item.url, 30000) || fresh(posted, url, 30000)) {
+    note(R.filenameFromUrl(url) || url, 'firefox', 'sent by a form: DasIDM can only fetch links');
+    return;
+  }
   const verdict = R.shouldGrab(
     {
       url,
@@ -164,21 +210,33 @@ browser.downloads.onCreated.addListener(async (item) => {
     },
     settings,
   );
-  if (!verdict.grab || item.state !== 'in_progress') return;
+  const fileName = (item.filename && item.filename.split(/[\\/]/).pop()) || R.filenameFromUrl(url);
+  if (!verdict.grab) {
+    note(fileName || url, 'firefox', verdict.reason);
+    return;
+  }
+  if (item.state !== 'in_progress') return;
+  let paused = false;
+  let ok = false;
   try {
     await browser.downloads.pause(item.id);
+    paused = true;
   } catch {
     /* some downloads can't pause; it is cancelled below if DasIDM takes it */
   }
-  const ok = await handOff({
-    url,
-    fileName: (item.filename && item.filename.split(/[\\/]/).pop()) || R.filenameFromUrl(url),
-    size: item.totalBytes,
-    referrer: item.referrer,
-    cookie: await cookieHeader(url, item.incognito),
-  });
-  if (ok) await drop(item.id);
-  else browser.downloads.resume(item.id).catch(() => {});
+  try {
+    ok = await handOff({
+      url,
+      fileName,
+      size: item.totalBytes,
+      referrer: item.referrer,
+      cookie: await cookieHeader(url, item.incognito),
+    });
+  } finally {
+    // Whatever went wrong, Firefox's download never stays paused: DasIDM has it, or Firefox does.
+    if (ok) await drop(item.id);
+    else if (paused) browser.downloads.resume(item.id).catch(() => {});
+  }
 });
 
 async function drop(id) {
@@ -186,19 +244,27 @@ async function drop(id) {
   await browser.downloads.erase({ id }).catch(() => {});
 }
 
-// Right-click a link: Download with DasIDM (even for a type Firefox would show).
-browser.runtime.onInstalled.addListener(() => {
-  browser.contextMenus.create({ id: 'dasidm-link', title: 'Download with DasIDM', contexts: ['link'] });
-});
+// Right-click a link: Download with DasIDM (even for a type Firefox would show). Made again
+// when Firefox starts as well as on install, so the item is there after a restart.
+function makeMenu() {
+  browser.contextMenus
+    .removeAll()
+    .then(() => browser.contextMenus.create({ id: 'dasidm-link', title: 'Download with DasIDM', contexts: ['link'] }))
+    .catch(() => {});
+}
+browser.runtime.onInstalled.addListener(makeMenu);
+browser.runtime.onStartup.addListener(makeMenu);
 browser.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== 'dasidm-link' || !/^https?:/i.test(info.linkUrl || '')) return;
   const incognito = !!(tab && tab.incognito);
-  await handOff({
+  const ok = await handOff({
     url: info.linkUrl,
     fileName: R.filenameFromUrl(info.linkUrl),
     referrer: info.pageUrl,
     cookie: await cookieHeader(info.linkUrl, incognito),
   });
+  // DasIDM couldn't take it: Firefox downloads the link itself instead of doing nothing.
+  if (!ok) browser.downloads.download({ url: info.linkUrl, incognito }).catch(() => {});
 });
 
 // The content script (Alt+click) and the popup.
@@ -207,10 +273,17 @@ browser.runtime.onMessage.addListener((msg) => {
     bypass.set(msg.url, Date.now());
     return undefined;
   }
+  if (msg.type === 'name' && typeof msg.url === 'string' && typeof msg.name === 'string') {
+    const name = R.cleanName(msg.name);
+    if (name) named.set(msg.url, { name, at: Date.now() });
+    if (named.size > 50) named.delete(named.keys().next().value);
+    return undefined;
+  }
   if (msg.type === 'status') {
     return native({ type: 'ping' })
       .catch(() => null)
-      .then(() => ({ ...status, settings }));
+      .then(() => browser.storage.session.get('recent').catch(() => ({})))
+      .then(({ recent = [] }) => ({ ...status, settings, recent }));
   }
   return undefined;
 });

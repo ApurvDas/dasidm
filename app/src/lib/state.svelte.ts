@@ -23,8 +23,10 @@ export const app = $state({
   adding: false as boolean | string,
   /** What came with the link being added (Firefox's headers, its file name and size). */
   addFrom: null as PendingAdd | null,
-  /** Bumped for each hand-off, so an open Add sheet starts over with the new link. */
+  /** Bumped for each hand-off shown, so the Add sheet starts over with the new link. */
   addSeq: 0,
+  /** Links handed over (Firefox, command line) waiting for the Add sheet, oldest first. */
+  addQueue: [] as PendingAdd[],
   /** The row menu: which download, and where it opens. */
   menu: null as { id: string; x: number; y: number } | null,
   /** A removal waiting for an answer (`files`: also delete what is on disk). */

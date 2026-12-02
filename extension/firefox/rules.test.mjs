@@ -52,4 +52,9 @@ test('file names', () => {
   assert.equal(R.filenameFromDisposition('attachment'), undefined);
   assert.equal(R.filenameFromUrl('https://cdn.example.org/files/Big%20File.iso?x=1'), 'Big File.iso');
   assert.equal(R.filenameFromUrl('https://example.org/'), undefined);
+  // A page's own name for a link (<a download="…">) is cleaned the same way.
+  assert.equal(R.cleanName('Q3 report.pdf'), 'Q3 report.pdf');
+  assert.equal(R.cleanName('../../evil.exe'), 'evil.exe');
+  assert.equal(R.cleanName('a|b.zip'), 'a_b.zip');
+  assert.equal(R.cleanName('..'), undefined);
 });

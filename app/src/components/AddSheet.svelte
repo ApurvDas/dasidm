@@ -266,7 +266,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="scrim" onpointerdown={close}></div>
 <div class="sheet" bind:this={sheet} role="dialog" aria-modal="true" aria-label="Add a download" tabindex="-1" onkeydown={onKey}>
-  <label class="cap" for="add-url">Link to download</label>
+  <div class="caprow">
+    <label class="cap" for="add-url">Link to download</label>
+    {#if app.addQueue.length}<span class="more">{app.addQueue.length} more waiting · next after this one</span>{/if}
+  </div>
   <div class="urlrow">
     <Icon name="link" />
     <input id="add-url" bind:this={input} class="field" bind:value={url} oninput={() => (fromClip = false)} placeholder="https://…" spellcheck="false" autocomplete="off" />
@@ -419,6 +422,17 @@
     height: 36px;
     padding-left: 32px;
     font-size: 14px;
+  }
+  .caprow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .more {
+    font-size: 11px;
+    color: var(--alert);
+    font-variant-numeric: tabular-nums;
   }
   .clip {
     position: absolute;

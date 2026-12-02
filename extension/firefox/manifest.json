@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DasIDM – Download Manager",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Sends the files you download in Firefox to the free DasIDM download manager for Windows (needs DasIDM installed). Not affiliated with Internet Download Manager.",
   "homepage_url": "https://github.com/ApurvDas/dasidm",
   "browser_specific_settings": {

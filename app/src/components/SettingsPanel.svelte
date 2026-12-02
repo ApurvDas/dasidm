@@ -192,7 +192,7 @@
   </div>
 
   <div class="foot">
-    <span class="ver">DasIDM {version}</span>
+    <span class="ver">DasIDM {version} · <button class="tour" onclick={() => (app.welcome = true)}>Welcome tour</button></span>
     <button class="btn ghost" onclick={() => (app.panel = 'pass')}>Cancel</button>
     <button class="btn primary" onclick={save}><Icon name="check" />Save</button>
   </div>
@@ -345,5 +345,14 @@
     font-family: var(--mono);
     font-size: 11px;
     color: var(--fog);
+  }
+  .foot .tour {
+    font: inherit;
+    color: var(--fog);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .foot .tour:hover {
+    color: var(--ivory);
   }
 </style>

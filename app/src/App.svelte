@@ -12,6 +12,7 @@
   import TorrentView from './components/TorrentView.svelte';
   import RowMenu from './components/RowMenu.svelte';
   import DeleteDialog from './components/DeleteDialog.svelte';
+  import Welcome from './components/Welcome.svelte';
   import { askRemove } from './lib/actions';
   import { api, inTauri } from './lib/api';
   import type { PendingAdd } from './lib/types';
@@ -81,7 +82,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (app.adding || app.convert || app.ask || app.menu || typing(e.target)) return;
+    if (app.adding || app.convert || app.ask || app.menu || app.welcome || typing(e.target)) return;
     const id = app.selected;
     const item = id ? app.items[id] : null;
     if (e.ctrlKey && e.key.toLowerCase() === 'f') {
@@ -153,6 +154,9 @@
 {/if}
 <RowMenu />
 <DeleteDialog />
+{#if app.welcome && !app.adding && !app.convert}
+  <Welcome />
+{/if}
 
 <style>
   .shell {

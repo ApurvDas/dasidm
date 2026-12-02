@@ -33,6 +33,8 @@ export const app = $state({
   ask: null as { ids: string[]; files: boolean } | null,
   /** The convert sheet, with the files and folders it starts with. */
   convert: null as string[] | null,
+  /** The welcome tour (first start of a fresh install, or "Show the tour" in Settings). */
+  welcome: false,
   toast: null as string | null,
   /** Full-width parts view for the selected download. */
   partsOpen: false,
@@ -163,6 +165,8 @@ export async function init() {
   for (const i of list) map[i.id] = i;
   app.items = map;
   app.settings = settings;
+  // A fresh install opens with the welcome tour; anyone who used DasIDM before never sees it.
+  if (settings.welcomed === false) app.welcome = true;
   // The core kept the last minute while the window was closed; continue from it.
   app.history = [...history.slice(-HISTORY), ...app.history].slice(-HISTORY);
 }

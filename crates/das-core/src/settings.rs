@@ -31,6 +31,16 @@ pub struct Settings {
     pub seed_minutes: u32,
     /// Trackers added to every new torrent, one per line.
     pub default_trackers: String,
+
+    /// The welcome tour has been shown (or skipped). A fresh install starts without it; saved
+    /// settings from before the tour existed lack the field and count as welcomed, so people
+    /// already using DasIDM never see it.
+    #[serde(default = "already_welcomed")]
+    pub welcomed: bool,
+}
+
+fn already_welcomed() -> bool {
+    true
 }
 
 impl Settings {
@@ -60,6 +70,28 @@ impl Default for Settings {
             seed_ratio: 1.0,
             seed_minutes: 0,
             default_trackers: String::new(),
+            welcomed: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_fresh_install_gets_the_welcome_tour() {
+        // Nothing saved yet: a first start.
+        assert!(!Settings::default().welcomed);
+        // Settings saved by an older DasIDM (no such field): someone who already uses it.
+        let old: Settings = serde_json::from_str(r#"{"downloadDir":"D:\\Downloads","maxConcurrent":3,"torrentPort":40000}"#).unwrap();
+        assert!(old.welcomed);
+        assert_eq!(old.max_concurrent, 3);
+        // Once seen, it stays seen; not yet seen survives a restart too.
+        for seen in [true, false] {
+            let s = Settings { welcomed: seen, ..Settings::default() };
+            let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.welcomed, seen);
         }
     }
 }

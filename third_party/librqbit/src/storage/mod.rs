@@ -175,6 +175,9 @@ pub trait TorrentStorage: Send + Sync {
     /// This is used to make the underlying object useless when e.g. pausing the torrent.
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>>;
 
+    /// Release cached file handles after completing the selected download. I/O may continue.
+    fn release_file_handles(&self) {}
+
     /// Callback called every time a piece has completed and has been validated.
     /// Default implementation does nothing, but can be override in trait implementations.
     fn on_piece_completed(&self, _piece_index: ValidPieceIndex) -> anyhow::Result<()> {
@@ -210,6 +213,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         (**self).take()
+    }
+
+    fn release_file_handles(&self) {
+        (**self).release_file_handles();
     }
 
     fn remove_directory_if_empty(&self, path: &Path) -> anyhow::Result<()> {

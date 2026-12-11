@@ -59,17 +59,17 @@ impl FilesystemStorage {
 
 impl TorrentStorage for FilesystemStorage {
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
-        self.opened_files
-            .get(file_id)
-            .context("no such file")?
-            .lock_read()?
-            .pread_exact(offset, buf)
+        let of = self.opened_files.get(file_id).context("no such file")?;
+        #[cfg(windows)]
+        return of.with_read(|f| f.pread_exact(offset, buf));
+        #[cfg(not(windows))]
+        return of.lock_read()?.pread_exact(offset, buf);
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
         let of = self.opened_files.get(file_id).context("no such file")?;
         #[cfg(windows)]
-        return of.try_mark_sparse()?.pwrite_all(offset, buf);
+        return of.with_write(|f| f.pwrite_all(offset, buf));
         #[cfg(not(windows))]
         return of.lock_read()?.pwrite_all(offset, buf);
     }
@@ -82,7 +82,7 @@ impl TorrentStorage for FilesystemStorage {
     ) -> anyhow::Result<usize> {
         let of = self.opened_files.get(file_id).context("no such file")?;
         #[cfg(windows)]
-        return of.try_mark_sparse()?.pwrite_all_vectored(offset, bufs);
+        return of.with_write(|f| f.pwrite_all_vectored(offset, bufs));
         #[cfg(not(windows))]
         return of.lock_read()?.pwrite_all_vectored(offset, bufs);
     }
@@ -94,8 +94,9 @@ impl TorrentStorage for FilesystemStorage {
     fn ensure_file_length(&self, file_id: usize, len: u64) -> anyhow::Result<()> {
         let f = &self.opened_files.get(file_id).context("no such file")?;
         #[cfg(windows)]
-        f.try_mark_sparse()?;
-        Ok(f.lock_read()?.set_len(len)?)
+        return f.with_write(|f| Ok(f.set_len(len)?));
+        #[cfg(not(windows))]
+        return Ok(f.lock_read()?.set_len(len)?);
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
@@ -107,6 +108,15 @@ impl TorrentStorage for FilesystemStorage {
                 .collect::<anyhow::Result<Vec<_>>>()?,
             output_folder: self.output_folder.clone(),
         }))
+    }
+
+    #[cfg(windows)]
+    fn release_file_handles(&self) {
+        // Persistent Windows handles can block installers that need exclusive file access
+        // or rename the torrent's directory. Once finished, open files only for individual I/O.
+        for file in &self.opened_files {
+            file.release_handle();
+        }
     }
 
     fn remove_directory_if_empty(&self, path: &Path) -> anyhow::Result<()> {

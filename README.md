@@ -57,7 +57,7 @@ Keyboard: `Ctrl+V` add a copied link · `Ctrl+N` add · `Space` pause or resume 
 - **A download fails.** Select it and press **Space** to try again, or right-click it → **Start over**. Some links work only once or expire. If that happens, download it again from the site.
 - **Uninstall.** Windows **Settings → Apps → Installed apps → DasIDM → Uninstall**. Your downloaded files stay where they are.
 
-Found a bug? [Open an issue](https://github.com/ApurvDas/dasidm/issues).
+See the [Windows and Firefox fix history](docs/fix-history.md) for symptoms, fixes, and verification. Found a bug? [Open an issue](https://github.com/ApurvDas/dasidm/issues).
 
 ## What it does
 

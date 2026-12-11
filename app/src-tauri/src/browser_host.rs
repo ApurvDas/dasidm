@@ -110,10 +110,8 @@ pub fn relay(pipe: &str, msg: &Value, may_start: bool) -> Result<Value, String> 
             Err(e) => {
                 // Not there: start it in the tray (once). Busy (231): another message is going.
                 if may_start && !started && e.kind() == io::ErrorKind::NotFound {
+                    start_desktop().map_err(|e| format!("Couldn't start DasIDM: {e}"))?;
                     started = true;
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe).arg("--background").spawn();
-                    }
                 }
                 if Instant::now() > deadline {
                     return Err(if started { "DasIDM didn't start in time".into() } else { format!("DasIDM isn't reachable ({e})") });
@@ -122,6 +120,23 @@ pub fn relay(pipe: &str, msg: &Value, may_start: bool) -> Result<Value, String> 
             }
         }
     }
+}
+
+fn start_desktop() -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
+
+    // Firefox terminates the helper's job after the reply. The desktop must outlive it,
+    // and only the helper should hold open Firefox's native messaging streams.
+    Command::new(std::env::current_exe()?)
+        .arg("--background")
+        .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
 }
 
 // ---- DasIDM's side of the pipe ----

@@ -130,6 +130,10 @@ impl<U: TorrentStorage> TorrentStorage for SlowStorage<U> {
         self.underlying.init(shared, metadata)
     }
 
+    fn release_file_handles(&self) {
+        self.underlying.release_file_handles();
+    }
+
     fn on_piece_completed(&self, piece_index: ValidPieceIndex) -> anyhow::Result<()> {
         self.underlying.on_piece_completed(piece_index)
     }

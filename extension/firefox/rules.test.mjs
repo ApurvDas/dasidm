@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const R = createRequire(import.meta.url)('./rules.js');
 const on = { enabled: true, minMb: 0, privateToo: false };
@@ -57,4 +59,43 @@ test('file names', () => {
   assert.equal(R.cleanName('../../evil.exe'), 'evil.exe');
   assert.equal(R.cleanName('a|b.zip'), 'a_b.zip');
   assert.equal(R.cleanName('..'), undefined);
+});
+
+test('a failed repeat handoff leaves the new download in Firefox', async () => {
+  const actions = [];
+  const ignoreListener = { addListener() {} };
+  let onCreated;
+  let attempts = 0;
+  const browser = {
+    storage: { local: { get: async (defaults) => defaults }, onChanged: ignoreListener },
+    webRequest: { onSendHeaders: ignoreListener, onHeadersReceived: ignoreListener },
+    downloads: {
+      onCreated: { addListener(fn) { onCreated = fn; } },
+      pause: async (id) => { actions.push(['pause', id]); },
+      resume: async (id) => { actions.push(['resume', id]); },
+      cancel: async (id) => { actions.push(['cancel', id]); },
+      erase: async ({ id }) => { actions.push(['erase', id]); },
+    },
+    runtime: {
+      id: 'dasidm@dasidm.local',
+      onInstalled: ignoreListener,
+      onStartup: ignoreListener,
+      onMessage: ignoreListener,
+      sendNativeMessage: async () => {
+        if (++attempts === 1) return { accepted: true };
+        throw new Error('DasIDM is unavailable');
+      },
+    },
+    contextMenus: { onClicked: ignoreListener },
+  };
+  const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
+  runInNewContext(source, { browser, DasRules: R, navigator: { userAgent: 'Firefox' }, setTimeout, clearTimeout });
+  const item = { url: 'https://example.org/setup.exe', state: 'in_progress' };
+  await onCreated({ ...item, id: 1 });
+  await onCreated({ ...item, id: 2 });
+
+  assert.deepEqual(actions, [
+    ['pause', 1], ['cancel', 1], ['erase', 1],
+    ['pause', 2], ['resume', 2],
+  ]);
 });

@@ -24,8 +24,6 @@ const status = { connected: null, version: null, error: null, last: null };
 const sent = new Map();
 /** Links Alt+clicked a moment ago: Firefox keeps those. */
 const bypass = new Map();
-/** Links DasIDM just took: Firefox must not also download them. */
-const taken = new Map();
 /** Files a form sent (POST): DasIDM can only fetch a link again, so Firefox keeps those. */
 const posted = new Map();
 /** File names a page gave its links (<a download="name">), by link, for a few seconds. */
@@ -106,7 +104,6 @@ async function handOff(d) {
     const reply = await native(msg);
     const ok = !!(reply && reply.accepted);
     if (ok) {
-      taken.set(d.url, Date.now());
       status.last = { name, at: Date.now() };
       note(name, 'dasidm', 'sent to DasIDM');
     } else {
@@ -188,11 +185,6 @@ browser.webRequest.onHeadersReceived.addListener(
 browser.downloads.onCreated.addListener(async (item) => {
   await ready;
   const url = item.finalUrl || item.url;
-  if (fresh(taken, item.url, 30000) || fresh(taken, url, 30000)) {
-    // Already with DasIDM (step 1 raced Firefox): drop Firefox's copy.
-    await drop(item.id);
-    return;
-  }
   if (item.byExtensionId === browser.runtime.id) return;
   if (fresh(posted, item.url, 30000) || fresh(posted, url, 30000)) {
     note(R.filenameFromUrl(url) || url, 'firefox', 'sent by a form: DasIDM can only fetch links');
@@ -235,7 +227,7 @@ browser.downloads.onCreated.addListener(async (item) => {
   } finally {
     // Whatever went wrong, Firefox's download never stays paused: DasIDM has it, or Firefox does.
     if (ok) await drop(item.id);
-    else if (paused) browser.downloads.resume(item.id).catch(() => {});
+    else if (paused) await browser.downloads.resume(item.id).catch(() => {});
   }
 });
 

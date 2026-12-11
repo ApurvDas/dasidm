@@ -16,3 +16,5 @@ DasIDM changed these files (each change is a commit whose message starts with `r
 - Trackers can be added, removed, replaced and reannounced while a torrent runs, and each
   tracker reports its status (working, not working with the reason, seeders, leechers,
   peers received, last and next announce).
+- On Windows, completed torrents close their cached file handles and seed with short-lived
+  reads so installers can access the downloaded files and folders.

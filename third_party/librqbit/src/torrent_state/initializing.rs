@@ -257,7 +257,7 @@ impl TorrentStateInitializing {
             SF::new(hns.selected_bytes)
         );
 
-        // Ensure file lengths are correct, and reopen read-only.
+        // Ensure file lengths are correct.
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
@@ -287,6 +287,9 @@ impl TorrentStateInitializing {
                             );
                         }
                     }
+                }
+                if hns.finished() {
+                    self.files.release_file_handles();
                 }
                 Ok::<_, anyhow::Error>(())
             })

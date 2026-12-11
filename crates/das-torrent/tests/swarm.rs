@@ -57,6 +57,24 @@ fn settings(port: u16) -> TorrentSettings {
     }
 }
 
+#[cfg(windows)]
+fn assert_files_are_unlocked(folder: &std::path::Path) {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    for name in ["a.bin", "b.bin"] {
+        let path = folder.join(name);
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap_or_else(|err| panic!("completed torrent is still locking {path:?}: {err}"));
+    }
+    let renamed = folder.with_extension("renamed");
+    std::fs::rename(folder, &renamed).expect("completed torrent is still locking its folder");
+    std::fs::rename(renamed, folder).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn swarm_with_live_trackers() {
     let tmp = tempfile::tempdir().unwrap();
@@ -162,11 +180,45 @@ async fn swarm_with_live_trackers() {
     got.extend(std::fs::read(dl_dir.join("payload").join("b.bin")).unwrap());
     assert!(got == data, "downloaded bytes differ");
     assert_eq!(t.stats(&hash).unwrap().state, TState::Seeding);
+    #[cfg(windows)]
+    assert_files_are_unlocked(&dl_dir.join("payload"));
     assert!(t.piece_map(&hash, 16).unwrap().iter().all(|f| *f == 1.0));
     let a = t.trackers(&hash).into_iter().find(|x| x.url == tracker_a).unwrap();
     assert_eq!(a.state, "working");
     assert_eq!(a.seeders, Some(1));
     assert!(a.peers >= 1);
+
+    // Verify that another peer can still fetch the payload from the completed DasIDM torrent.
+    let peer_dir = tmp.path().join("peer");
+    let peer = Session::new_with_opts(
+        peer_dir.clone(),
+        SessionOptions {
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            ipv4_only: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let from_dasidm = peer
+        .add_torrent(
+            AddTorrent::from_bytes(torrent.clone()),
+            Some(AddTorrentOptions {
+                output_folder: Some(peer_dir.to_string_lossy().into_owned()),
+                initial_peers: Some(vec![SocketAddr::from((Ipv4Addr::LOCALHOST, dl_port))]),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), from_dasidm.wait_until_completed()).await.unwrap().unwrap();
+    assert_eq!(std::fs::read(peer_dir.join("a.bin")).unwrap(), data[..2 << 20]);
+    assert_eq!(std::fs::read(peer_dir.join("b.bin")).unwrap(), data[2 << 20..]);
+    peer.stop().await;
 
     // A tracker added live is announced to; a dead one reads "not working".
     assert_eq!(t.add_trackers(&hash, &[tracker_b.clone(), dead.clone(), "not a url".into()]).unwrap(), 2);
@@ -197,6 +249,8 @@ async fn swarm_with_live_trackers() {
     t.start().await.unwrap();
     assert_eq!(t.hashes(), [hash.clone()]);
     wait_for("restored torrent", 30, || t.stats(&hash).is_some_and(|s| s.finished)).await;
+    #[cfg(windows)]
+    assert_files_are_unlocked(&dl_dir.join("payload"));
     let urls: Vec<String> = t.trackers(&hash).into_iter().map(|x| x.url).collect();
     assert!(urls.contains(&b2) && urls.contains(&dead) && !urls.contains(&tracker_a), "{urls:?}");
 

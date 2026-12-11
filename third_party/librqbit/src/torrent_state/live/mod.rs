@@ -820,10 +820,14 @@ impl TorrentStateLive {
     }
 
     pub(crate) fn update_only_files(&self, only_files: &HashSet<usize>) -> anyhow::Result<()> {
-        let hns = self
-            .lock_write("update_only_files")
-            .get_pieces_mut()?
-            .update_only_files(&self.metadata.file_infos, only_files)?;
+        let hns = {
+            let mut g = self.lock_write("update_only_files");
+            let hns = g.get_pieces_mut()?.update_only_files(&self.metadata.file_infos, only_files)?;
+            if hns.finished() {
+                self.files.release_file_handles();
+            }
+            hns
+        };
         // With the state lock released. A dying peer holds its shard of the peer table
         // while it asks whether the torrent is finished (on_peer_died), so touching the
         // table under the state lock is the reverse order, and the two deadlock.
@@ -865,7 +869,7 @@ impl TorrentStateLive {
         let locked = &mut **g;
         let pieces = locked.get_pieces_mut()?;
 
-        // if we have all the pieces of the file, reopen it read only
+        // Update per-file progress for the files covered by this piece.
         for (idx, file_info) in self
             .metadata
             .file_infos
@@ -1946,8 +1950,12 @@ impl PeerHandler {
                 true => {
                     {
                         let mut g = state.lock_write("mark_piece_downloaded");
-                        g.get_pieces_mut()?
-                            .mark_piece_hash_ok(chunk_info.piece_index);
+                        let pieces = g.get_pieces_mut()?;
+                        let was_finished = pieces.chunks().is_finished();
+                        pieces.mark_piece_hash_ok(chunk_info.piece_index);
+                        if !was_finished && pieces.chunks().is_finished() {
+                            state.files.release_file_handles();
+                        }
                     }
 
                     // Global piece counters.

@@ -6,7 +6,9 @@ use std::{
 };
 
 use anyhow::Context;
-use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+#[cfg(not(windows))]
+use parking_lot::RwLockReadGuard;
+use parking_lot::{RwLock, RwLockWriteGuard};
 
 use crate::Error;
 
@@ -133,7 +135,7 @@ fn pwrite_all_unvectored(
 #[derive(Default, Debug)]
 struct OpenedFileLocked {
     #[allow(unused)]
-    path: PathBuf,
+    path: Option<PathBuf>,
     fd: Option<File>,
     #[cfg(windows)]
     tried_marking_sparse: bool,
@@ -153,6 +155,21 @@ impl DerefMut for OpenedFileLocked {
     }
 }
 
+#[cfg(windows)]
+impl OpenedFileLocked {
+    fn with_file<T>(
+        &self,
+        write: bool,
+        operation: impl FnOnce(&File) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        if let Some(f) = &self.fd {
+            return operation(f);
+        }
+        let path = self.path.as_ref().ok_or(Error::FsFileIsNone)?;
+        operation(&File::options().read(!write).write(write).open(path)?)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct OpenedFile {
     file: RwLock<OpenedFileLocked>,
@@ -162,7 +179,7 @@ impl OpenedFile {
     pub fn new(path: PathBuf, f: File) -> Self {
         Self {
             file: RwLock::new(OpenedFileLocked {
-                path,
+                path: Some(path),
                 fd: Some(f),
                 #[cfg(windows)]
                 tried_marking_sparse: false,
@@ -183,6 +200,7 @@ impl OpenedFile {
         })
     }
 
+    #[cfg(not(windows))]
     pub fn lock_read(&self) -> crate::Result<impl Deref<Target = File>> {
         RwLockReadGuard::try_map(self.file.read(), |f| f.as_ref())
             .ok()
@@ -197,24 +215,34 @@ impl OpenedFile {
     }
 
     #[cfg(windows)]
-    pub fn try_mark_sparse(&self) -> crate::Result<impl Deref<Target = File>> {
+    pub fn release_handle(&self) {
+        self.file.write().fd = None;
+    }
+
+    #[cfg(windows)]
+    pub fn with_read<T>(&self, read: impl FnOnce(&File) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        self.file.read().with_file(false, read)
+    }
+
+    #[cfg(windows)]
+    pub fn with_write<T>(&self, write: impl FnOnce(&File) -> anyhow::Result<T>) -> anyhow::Result<T> {
         {
             let g = self.file.read();
             if g.tried_marking_sparse {
-                return RwLockReadGuard::try_map(g, |f| f.fd.as_ref())
-                    .ok()
-                    .ok_or(Error::FsFileIsNone);
+                return g.with_file(true, write);
             }
         }
         let mut g = self.file.write();
-        if !g.tried_marking_sparse {
-            g.tried_marking_sparse = true;
-            let f = g.fd.as_ref().ok_or(Error::FsFileIsNone)?;
+        if g.tried_marking_sparse {
+            return RwLockWriteGuard::downgrade(g).with_file(true, write);
+        }
+        g.with_file(true, |f| {
             let marked = super::sparse::mark_file_sparse(f);
             tracing::debug!(path=?g.path, marked, "marking sparse");
-        }
-        let g = parking_lot::RwLockWriteGuard::downgrade(g);
-        Ok(RwLockReadGuard::try_map(g, |f| f.fd.as_ref()).ok().unwrap())
+            Ok(())
+        })?;
+        g.tried_marking_sparse = true;
+        RwLockWriteGuard::downgrade(g).with_file(true, write)
     }
 }
 

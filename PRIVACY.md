@@ -29,6 +29,9 @@ DasIDM connects only to:
 - the sites you download from, sending the details above when they came from Firefox;
 - GitHub, to download yt-dlp, FFmpeg and Deno, only after you agree, and to check weekly
   for yt-dlp updates;
+- GitHub, to get the public tracker list when a public torrent starts or resumes, or
+  when you click **Find more peers**. This request contains no torrent details. You can
+  turn off automatic refresh under **Settings → Torrents**;
 - BitTorrent trackers and peers, while a torrent is downloading or seeding (this shares
   your IP address with the swarm, as every BitTorrent program does).
 

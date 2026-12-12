@@ -510,6 +510,17 @@ impl Torrents {
         Ok(n)
     }
 
+    /// Feed entries stay separate from the original torrent and user edits. New URLs
+    /// start their own announce loops when the live tracker set changes.
+    pub fn sync_public_trackers(&self, hash: &str, urls: &[String]) -> Result<usize> {
+        let h = self.handle(hash).context("torrent not found")?;
+        if h.with_metadata(|m| m.info.info().private)? {
+            bail!("Private torrents use their own trackers");
+        }
+        let parsed = urls.iter().filter_map(|u| parse_tracker(u)).collect();
+        Ok(h.shared().tracker_set.sync_automatic(parsed))
+    }
+
     pub fn remove_trackers(&self, hash: &str, urls: &[String]) -> Result<usize> {
         let h = self.handle(hash).context("torrent not found")?;
         let parsed: Vec<url::Url> = urls.iter().filter_map(|u| url::Url::parse(u.trim()).ok()).collect();
@@ -536,7 +547,7 @@ impl Torrents {
     }
 
     fn remember_trackers(&self, h: &Arc<ManagedTorrent>) {
-        let list = h.shared().tracker_set.urls().into_iter().map(|u| u.to_string()).collect();
+        let list = h.shared().tracker_set.list().into_iter().filter(|t| !t.automatic).map(|t| t.url.to_string()).collect();
         self.saved_trackers.lock().insert(h.info_hash().as_string(), list);
         self.save_trackers();
     }

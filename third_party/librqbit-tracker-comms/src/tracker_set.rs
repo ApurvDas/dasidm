@@ -1,6 +1,7 @@
 // rqbit-patch (DasIDM): a tracker list that can change while a torrent runs, with a live
 // status per tracker (like qBittorrent's Trackers tab).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -25,6 +26,8 @@ pub enum TrackerState {
 #[derive(Clone, Debug)]
 pub struct TrackerStatus {
     pub url: Url,
+    /// From the live public feed only. Explicit additions and edits take precedence.
+    pub automatic: bool,
     /// Lower tiers are tried first by most clients; all tiers are announced to here.
     pub tier: u32,
     pub state: TrackerState,
@@ -44,6 +47,7 @@ impl TrackerStatus {
             state: if supported { TrackerState::NotContacted } else { TrackerState::Disabled },
             message: (!supported).then(|| format!("{}:// trackers are not supported", url.scheme())),
             url,
+            automatic: false,
             tier,
             seeders: None,
             leechers: None,
@@ -64,6 +68,26 @@ pub struct TrackerSet {
 impl std::fmt::Debug for TrackerSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list().entries(self.list.lock().iter().map(|t| t.url.as_str())).finish()
+    }
+}
+
+#[cfg(test)]
+mod automatic_tests {
+    use super::*;
+
+    #[test]
+    fn replaces_feed_entries_and_keeps_original_and_user_trackers() {
+        let original = Url::parse("udp://original.example:80/announce").unwrap();
+        let old = Url::parse("udp://old.example:80/announce").unwrap();
+        let retained = Url::parse("udp://retained.example:80/announce").unwrap();
+        let added = Url::parse("udp://new.example:80/announce").unwrap();
+        let set = TrackerSet::new([(original.clone(), 0)]);
+        assert_eq!(set.sync_automatic(vec![original.clone(), old.clone(), retained.clone()]), 2);
+        assert_eq!(set.add([retained.clone()], None), 0);
+        assert_eq!(set.sync_automatic(vec![added.clone(), added.clone()]), 1);
+        assert_eq!(set.urls(), vec![original.clone(), retained.clone(), added]);
+        assert_eq!(set.sync_automatic(vec![]), 0);
+        assert_eq!(set.urls(), vec![original, retained]);
     }
 }
 
@@ -99,7 +123,9 @@ impl TrackerSet {
             let tier = tier.unwrap_or_else(|| list.iter().map(|t| t.tier + 1).max().unwrap_or(0));
             let mut n = 0;
             for url in urls {
-                if !list.iter().any(|t| t.url == url) {
+                if let Some(t) = list.iter_mut().find(|t| t.url == url) {
+                    t.automatic = false;
+                } else {
                     list.push(TrackerStatus::new(url, tier));
                     n += 1;
                 }
@@ -107,6 +133,30 @@ impl TrackerSet {
             n
         };
         if added > 0 {
+            self.changed();
+        }
+        added
+    }
+
+    /// Replace only feed-owned entries, retaining announce state for URLs still present.
+    pub fn sync_automatic(&self, urls: Vec<Url>) -> usize {
+        let mut list = self.list.lock();
+        let mut want: HashSet<_> = urls.iter().collect();
+        let before = list.len();
+        list.retain(|t| want.remove(&t.url) || !t.automatic);
+        let removed = before - list.len();
+        let tier = list.iter().filter(|t| !t.automatic).map(|t| t.tier + 1).max().unwrap_or(0);
+        let mut added = 0;
+        for url in &urls {
+            if want.remove(url) {
+                let mut tracker = TrackerStatus::new(url.clone(), tier);
+                tracker.automatic = true;
+                list.push(tracker);
+                added += 1;
+            }
+        }
+        drop(list);
+        if removed + added > 0 {
             self.changed();
         }
         added

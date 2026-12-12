@@ -10,26 +10,6 @@ fn torrents_idle_ms() -> i64 {
     std::env::var("DASIDM_TORRENT_IDLE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60_000)
 }
 
-/// Where "Find more peers" gets public trackers: ngosang/trackerslist's "best" list, a widely
-/// used list of public trackers that is checked and updated every day. Fetched only when the
-/// user asks for it.
-pub const PUBLIC_TRACKERS_URL: &str = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt";
-
-/// The trackers in a list: one address per line; blank lines, comments and anything that is
-/// not an http(s) or udp tracker are dropped, duplicates too, and at most 100 are kept.
-pub fn parse_tracker_list(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        if das_torrent::parse_tracker(line).is_some() && !out.iter().any(|t| t == line) {
-            out.push(line.to_string());
-        }
-        if out.len() == 100 {
-            break;
-        }
-    }
-    out
-}
-
 /// How many verified-piece buckets the pass and the torrent view draw.
 const PIECE_BUCKETS: usize = 96;
 
@@ -102,7 +82,9 @@ impl Manager {
         // A many-file torrent gets a folder of its own, as in other clients.
         let output = if p.files.len() > 1 { base.join(sanitize_file_name(&p.name)) } else { base.clone() };
         let mut trackers = req.extra_trackers.clone();
-        trackers.extend(settings.default_tracker_list());
+        if !p.private {
+            trackers.extend(settings.default_tracker_list());
+        }
 
         // Keep the .torrent, so the torrent can be added back if the session state is lost.
         let files_dir = self.inner.data_dir.join("torrents").join("files");
@@ -165,6 +147,7 @@ impl Manager {
             view
         };
         (self.inner.emit)(CoreEvent::Upsert { item: view.clone() });
+        self.inner.refresh_trackers(&view.id);
         Ok(view)
     }
 
@@ -198,27 +181,18 @@ impl Manager {
         self.inner.torrents.reannounce(&h).map_err(|e| e.to_string())
     }
 
-    /// Today's public tracker list (see [`PUBLIC_TRACKERS_URL`]).
-    pub async fn public_trackers(&self) -> Result<Vec<String>, String> {
-        let (bytes, _) = self
-            .inner
-            .engine
-            .fetch_small(PUBLIC_TRACKERS_URL, 256 * 1024)
-            .await
-            .map_err(|e| format!("Couldn't get the public tracker list: {e}"))?;
-        let list = parse_tracker_list(&String::from_utf8_lossy(&bytes));
-        if list.is_empty() {
-            return Err("The public tracker list came back empty; try again later.".into());
-        }
-        Ok(list)
-    }
-
     /// Add the public trackers to a torrent and ask every tracker for peers at once.
     /// Returns (newly added, in the list).
     pub async fn find_more_peers(&self, id: &str) -> Result<(usize, usize), String> {
-        self.hash_of(id)?;
+        let hash = self.hash_of(id)?;
+        if self.get(id).and_then(|i| i.torrent).is_some_and(|t| t.private) {
+            return Err("Private torrents use their own trackers".into());
+        }
         let list = self.public_trackers().await?;
-        let added = self.add_trackers(id, list.clone())?;
+        if self.inner.torrent_hash(id).as_ref() != Some(&hash) {
+            return Err("Torrent no longer exists".into());
+        }
+        let added = self.inner.torrents.sync_public_trackers(&hash, &list).map_err(|e| e.to_string())?;
         let _ = self.reannounce(id);
         Ok((added, list.len()))
     }
@@ -235,9 +209,10 @@ impl Manager {
         let h = self.hash_of(id)?;
         self.inner.torrents.set_files(&h, only.clone()).await.map_err(|e| e.to_string())?;
         let files = self.inner.torrents.files(&h);
-        let item = {
+        let (item, started) = {
             let mut st = self.inner.state.lock();
             let Some(item) = st.items.get_mut(id) else { return Ok(()) };
+            let was_done = item.status == Status::Done;
             let all = files.len();
             item.size = Some(files.iter().filter(|f| only.contains(&f.index)).map(|f| f.size).sum());
             if let Some(t) = item.torrent.as_mut() {
@@ -249,9 +224,12 @@ impl Manager {
                     t.seeding = false;
                 }
             }
-            item.clone()
+            (item.clone(), was_done && item.status == Status::Downloading)
         };
         self.inner.persist_and_emit(&[item]);
+        if started {
+            self.inner.refresh_trackers(id);
+        }
         Ok(())
     }
 
@@ -290,17 +268,17 @@ impl Inner {
 
     /// Start the session when a torrent needs it, and put back any torrent it lost.
     pub(super) fn start_torrents_if_needed(self: &Arc<Self>) {
-        let wanted: Vec<(String, bool)> = self
+        let wanted: Vec<_> = self
             .state
             .lock()
             .items
             .values()
             .filter_map(|i| {
                 let t = i.torrent.as_ref()?;
-                Some((t.info_hash.clone(), i.status == Status::Downloading || (i.status == Status::Done && t.seeding)))
+                Some((i.id.clone(), t.info_hash.clone(), i.status == Status::Downloading || (i.status == Status::Done && t.seeding)))
             })
             .collect();
-        if !wanted.iter().any(|(_, active)| *active) {
+        if !wanted.iter().any(|(_, _, active)| *active) {
             return; // nothing to run: keep the session (and its memory) off
         }
         let me = self.clone();
@@ -310,14 +288,15 @@ impl Inner {
                 return;
             }
             let known = me.torrents.hashes();
-            for (hash, active) in wanted {
+            for (id, hash, active) in wanted {
                 if known.contains(&hash) {
                     if active {
                         let _ = me.torrents.resume(&hash).await;
                     }
-                    continue;
+                } else {
+                    me.readd_torrent(&hash, !active).await;
                 }
-                me.readd_torrent(&hash, !active).await;
+                me.refresh_trackers(&id);
             }
         });
     }
@@ -355,6 +334,7 @@ impl Inner {
         item.status = Status::Downloading;
         item.error = None;
         let hash = t.info_hash.clone();
+        let id = item.id.clone();
         let me = self.clone();
         tokio::spawn(async move {
             if me.torrents.start().await.is_err() {
@@ -364,7 +344,9 @@ impl Inner {
                 me.readd_torrent(&hash, false).await;
             } else if let Err(e) = me.torrents.resume(&hash).await {
                 tracing::warn!("resume torrent: {e:#}");
+                return;
             }
+            me.refresh_trackers(&id);
         });
         true
     }
@@ -565,18 +547,6 @@ fn friendly_torrent_error(e: &anyhow::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn reads_a_tracker_list() {
-        let text = "udp://tracker.example.org:1337/announce\n\n# a comment\nhttps://t.example.net/announce\nudp://tracker.example.org:1337/announce\nnot a tracker\nftp://x.example/announce\n  http://spaced.example/announce  \n";
-        assert_eq!(
-            super::parse_tracker_list(text),
-            ["udp://tracker.example.org:1337/announce", "https://t.example.net/announce", "http://spaced.example/announce"]
-        );
-        let many: String = (0..150).map(|i| format!("udp://t{i}.example:80/announce\n")).collect();
-        assert_eq!(super::parse_tracker_list(&many).len(), 100);
-        assert!(super::parse_tracker_list("").is_empty());
-    }
-
     #[test]
     fn spots_torrent_links() {
         assert!(super::is_torrent_link("magnet:?xt=urn:btih:abc"));

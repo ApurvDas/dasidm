@@ -118,7 +118,7 @@
     width: 64px;
     height: 64px;
     flex: none;
-    border-radius: 6px;
+    border-radius: var(--radius);
     object-fit: cover;
     border: 1px solid var(--line);
   }
@@ -176,7 +176,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius);
   }
   .stores li {
     display: flex;

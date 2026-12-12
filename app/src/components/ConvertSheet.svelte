@@ -173,26 +173,27 @@
 <style>
   .scrim {
     position: fixed;
-    inset: 44px 0 0 0;
+    inset: var(--title-height) 0 0;
     background: rgb(0 0 0 / 0.35);
     z-index: 20;
   }
   .sheet {
     position: fixed;
-    top: 46px;
+    top: calc(var(--title-height) + 8px);
     right: 14px;
     width: 560px;
-    max-height: calc(100vh - 60px);
+    max-height: calc(100vh - var(--title-height) - 22px);
     overflow: auto;
     z-index: 21;
-    background: #14171c;
+    background: var(--panel);
     border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;
-    box-shadow: 0 18px 48px rgb(0 0 0 / 0.5);
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    border-top: 3px solid var(--alert);
     animation: drop 220ms var(--ease);
   }
   @keyframes drop {
@@ -231,7 +232,7 @@
     align-items: flex-start;
     padding: 10px 12px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius);
   }
   .tools p {
     margin: 0;
@@ -245,7 +246,7 @@
     max-height: 190px;
     overflow: auto;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius);
   }
   .files li {
     display: flex;
@@ -286,7 +287,7 @@
     margin: 0;
     padding: 14px;
     border: 1px dashed var(--line-strong);
-    border-radius: 8px;
+    border-radius: var(--radius);
     color: var(--fog);
     font-size: 12.5px;
   }
@@ -313,7 +314,7 @@
     display: flex;
     gap: 6px;
     align-items: flex-start;
-    color: var(--alert);
+    color: var(--accent-text);
     font-size: 12px;
   }
   .warn :global(svg) {

@@ -29,7 +29,9 @@ pub struct Settings {
     pub seed_ratio: f32,
     /// Stop seeding after this many minutes (0 = no time limit).
     pub seed_minutes: u32,
-    /// Trackers added to every new torrent, one per line.
+    /// Refresh the public feed whenever a public torrent starts or resumes.
+    pub auto_public_trackers: bool,
+    /// User-supplied trackers added to every new public torrent, one per line.
     pub default_trackers: String,
 
     /// The welcome tour has been shown (or skipped). A fresh install starts without it; saved
@@ -69,6 +71,7 @@ impl Default for Settings {
             upload_limit: 0,
             seed_ratio: 1.0,
             seed_minutes: 0,
+            auto_public_trackers: true,
             default_trackers: String::new(),
             welcomed: false,
         }
@@ -86,6 +89,7 @@ mod tests {
         // Settings saved by an older DasIDM (no such field): someone who already uses it.
         let old: Settings = serde_json::from_str(r#"{"downloadDir":"D:\\Downloads","maxConcurrent":3,"torrentPort":40000}"#).unwrap();
         assert!(old.welcomed);
+        assert!(old.auto_public_trackers);
         assert_eq!(old.max_concurrent, 3);
         // Once seen, it stays seen; not yet seen survives a restart too.
         for seen in [true, false] {

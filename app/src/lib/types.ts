@@ -251,6 +251,7 @@ export interface Settings {
   seedRatio: number;
   seedMinutes: number;
   defaultTrackers: string;
+  autoPublicTrackers: boolean;
   /** The welcome tour was shown or skipped (false only on a fresh install). */
   welcomed: boolean;
 }

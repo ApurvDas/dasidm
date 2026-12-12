@@ -65,7 +65,7 @@
     <PartsMap {p} fallback={size ? loaded / size : 0} height={64} labels />
     <p class="explain">
       DasIDM splits the file into parts and loads them on separate connections at the same time. When a line finishes early it takes over
-      half of the biggest part that is left; that cut flashes yellow.
+      half of the biggest part that is left; the split flashes orange.
     </p>
   </div>
 
@@ -95,7 +95,7 @@
     {:else}
       <div class="none">
         {#if item?.status === 'done'}
-          All parts arrived. The file is complete.
+          All parts downloaded.
         {:else if item?.status === 'paused'}
           Paused. Every part resumes exactly where it stopped.
         {:else if item?.status === 'queued'}
@@ -115,8 +115,7 @@
     position: absolute;
     inset: 0;
     z-index: 5;
-    background: var(--glass-board);
-    box-shadow: var(--edge);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     padding: 14px 16px 10px;
@@ -127,7 +126,7 @@
   }
   header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(4, auto) auto;
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
     gap: 26px;
     align-items: end;
     padding-bottom: 14px;
@@ -177,7 +176,7 @@
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.55;
   }
@@ -202,15 +201,15 @@
   .k {
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius);
     display: inline-block;
     margin-left: 10px;
   }
   .k.loaded {
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
   }
   .k.miss {
-    background: #15191e;
+    background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .k.head {
@@ -250,8 +249,8 @@
     transition: background 600ms var(--ease), box-shadow 600ms var(--ease);
   }
   .row.new {
-    background: rgb(255 212 0 / 0.1);
-    box-shadow: inset 0 0 0 1px rgb(255 212 0 / 0.45);
+    background: rgb(255 105 46 / 0.1);
+    box-shadow: inset 0 0 0 1px rgb(255 105 46 / 0.45);
   }
   .no {
     font-family: var(--gothic);
@@ -272,7 +271,7 @@
     color: var(--alert-ink);
     background: var(--alert);
     padding: 2px 6px;
-    border-radius: 3px;
+    border-radius: var(--radius);
   }
   .split {
     flex: none; /* the source part number is the badge's whole message: never clip it */
@@ -291,8 +290,8 @@
   .track {
     position: relative;
     height: 8px;
-    border-radius: 2px;
-    background: #15191e;
+    border-radius: var(--radius);
+    background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
   }
@@ -301,7 +300,7 @@
     left: 0;
     top: 0;
     bottom: 0;
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
     border-right: 2px solid var(--alert);
   }
   .pc {
@@ -313,7 +312,7 @@
   }
   @container (max-width: 760px) {
     header {
-      grid-template-columns: minmax(0, 1fr) auto auto auto;
+      grid-template-columns: minmax(0, 1fr) repeat(4, auto);
       gap: 16px;
     }
     /* Narrow: drop "Parts so far" first; speed is the product. */
@@ -341,6 +340,14 @@
     .row {
       grid-template-columns: 52px minmax(130px, 0.9fr) minmax(80px, 1fr) 48px 92px;
       column-gap: 10px;
+    }
+  }
+  @container (max-width: 690px) {
+    header .fig:last-of-type, header kbd {
+      display: none;
+    }
+    header {
+      grid-template-columns: minmax(0, 1fr) repeat(3, auto);
     }
   }
 </style>

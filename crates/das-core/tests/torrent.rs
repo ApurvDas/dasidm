@@ -85,6 +85,7 @@ async fn torrent_item_lifecycle() {
         torrent_upnp: false,
         seed_ratio: 0.0,
         default_trackers: "udp://tracker.invalid:6969/announce\n\n".into(),
+        auto_public_trackers: false, // This test swarm must stay on loopback.
         ..m.settings()
     })
     .unwrap();
@@ -162,7 +163,7 @@ async fn downloading_torrent_resumes_after_restart() {
     let data_dir = tmp.path().join("data");
     let dl = tmp.path().join("Downloads");
     let m = Manager::open(&data_dir, Arc::new(|_| {})).unwrap();
-    m.set_settings(Settings { download_dir: dl.to_string_lossy().into_owned(), torrent_dht: false, torrent_upnp: false, ..m.settings() }).unwrap();
+    m.set_settings(Settings { download_dir: dl.to_string_lossy().into_owned(), torrent_dht: false, torrent_upnp: false, auto_public_trackers: false, ..m.settings() }).unwrap();
     tokio::spawn(m.clone().run());
     let p = m.torrent_preview(None, Some(torrent_file.to_string_lossy().into_owned())).await.unwrap();
     let id = m

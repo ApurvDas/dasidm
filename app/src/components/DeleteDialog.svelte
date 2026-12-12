@@ -107,10 +107,11 @@
     transform: translateX(-50%);
     width: min(480px, calc(100vw - 32px));
     padding: 18px 18px 14px;
-    border-radius: 12px;
-    background: #1a1f25;
+    border-radius: var(--radius);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    border-top: 3px solid var(--alert);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -158,14 +159,14 @@
   .solid {
     background: var(--bad);
     border-color: var(--bad);
-    color: #2a0b0b;
+    color: var(--paper);
   }
   kbd {
     font-family: var(--mono);
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.55;
   }

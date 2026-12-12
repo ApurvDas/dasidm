@@ -76,10 +76,11 @@
     min-width: 232px;
     max-width: 320px;
     padding: 5px;
-    border-radius: 9px;
-    background: #1a1f25;
+    border-radius: var(--radius);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 14px 40px rgb(0 0 0 / 0.5);
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    border-top: 3px solid var(--alert);
     display: flex;
     flex-direction: column;
     animation: pop 0.12s ease-out;
@@ -111,7 +112,7 @@
     gap: 9px;
     height: 30px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
     color: var(--ivory);
   }
@@ -121,7 +122,7 @@
   }
   button:hover,
   button:focus-visible {
-    background: rgb(255 255 255 / 0.08);
+    background: var(--hover);
     outline: none;
   }
   .l {
@@ -141,7 +142,7 @@
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.5;
   }

@@ -96,10 +96,11 @@
     width: min(520px, calc(100vw - 32px));
     min-height: 330px;
     padding: 20px 20px 16px;
-    border-radius: 12px;
-    background: #1a1f25;
+    border-radius: var(--radius);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    border-top: 3px solid var(--alert);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -112,7 +113,7 @@
   .badge {
     width: 34px;
     height: 34px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     display: grid;
     place-items: center;
     background: var(--alert);
@@ -172,7 +173,7 @@
     font-stretch: 75%;
     font-size: 11px;
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius);
     border: 1px solid var(--line-strong);
     background: rgb(255 255 255 / 0.04);
   }
@@ -187,9 +188,8 @@
     margin-right: auto;
   }
   .dots span {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
+    width: 24px;
+    height: 4px;
     background: var(--line-strong);
   }
   .dots span.on {

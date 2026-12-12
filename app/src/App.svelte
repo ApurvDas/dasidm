@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
+  import { listenForClicks } from './lib/sounds.svelte';
+  import Startup from './components/Startup.svelte';
   import TitleBar from './components/TitleBar.svelte';
   import Board from './components/Board.svelte';
   import Hall from './components/Hall.svelte';
@@ -16,13 +18,19 @@
   import { askRemove } from './lib/actions';
   import { api, inTauri } from './lib/api';
   import type { PendingAdd } from './lib/types';
-  import { app, init, run, select } from './lib/state.svelte';
+  import { app, init, run, select, toast } from './lib/state.svelte';
 
   let hall = $state<ReturnType<typeof Hall>>();
   let ready = $state(false);
+  let launching = $state(new URLSearchParams(location.search).has('startup') || (!inTauri && !location.search));
+
+  function dismissStartup() {
+    launching = false;
+  }
+
+  onMount(listenForClicks);
 
   onMount(() => {
-    if (!inTauri) document.body.classList.add('preview');
     // Links handed to DasIDM (command line, second launch, Firefox) wait in a queue; each gets
     // the Add sheet in turn. Taking them is what tells Firefox it may drop its own copy.
     const pull = async () => {
@@ -34,7 +42,7 @@
       app.adding = false;
       app.convert = paths;
     });
-    init().then(async () => {
+    init().catch((error) => toast(String(error))).then(async () => {
       ready = true;
       if (inTauri) await pull();
       // Design preview only (synthetic data): ?select=<id>&parts opens a state for review captures.
@@ -61,6 +69,11 @@
     return () => window.removeEventListener('das:open', open);
   });
 
+  // A handoff, paste or file drop during startup takes priority immediately.
+  $effect(() => {
+    if (app.adding || app.convert || app.addQueue.length) dismissStartup();
+  });
+
   // The next handed-over link gets the Add sheet as soon as none is open.
   $effect(() => {
     if (app.adding || !app.addQueue.length) return;
@@ -82,6 +95,14 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (launching && !['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
+      // Remove inert before passing a shortcut such as Ctrl+F to the shell.
+      flushSync(dismissStartup);
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        return;
+      }
+    }
     if (app.adding || app.convert || app.ask || app.menu || app.welcome || typing(e.target)) return;
     const id = app.selected;
     const item = id ? app.items[id] : null;
@@ -121,7 +142,11 @@
 
 <svelte:window onkeydown={onKey} onpaste={onPaste} />
 
-<div class="shell" class:ready>
+{#if launching}
+  <Startup {ready} dismiss={dismissStartup} />
+{/if}
+
+<div class="shell" class:ready inert={launching}>
   <TitleBar />
   <main>
     <div class="left" class:covered={app.partsOpen && app.selected}>
@@ -154,7 +179,7 @@
 {/if}
 <RowMenu />
 <DeleteDialog />
-{#if app.welcome && !app.adding && !app.convert}
+{#if app.welcome && !launching && !app.adding && !app.convert}
   <Welcome />
 {/if}
 
@@ -174,8 +199,8 @@
   main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
-    gap: 10px;
-    padding: 0 10px;
+    gap: 1px;
+    background: var(--ink);
     min-height: 0;
   }
   /* The parts view takes the board's and list's place; they stay mounted but unseen. */
@@ -187,7 +212,7 @@
     min-width: 0;
     display: grid;
     grid-template-rows: auto minmax(170px, 1fr);
-    gap: 10px;
+    gap: 0;
     min-height: 0;
   }
   @media (max-width: 1100px) {

@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 #[path = "torrent_jobs.rs"]
 mod torrent_jobs;
+#[path = "public_trackers.rs"]
+mod public_trackers;
 pub use torrent_jobs::is_torrent_link;
 #[path = "bandwidth.rs"]
 mod bandwidth;
@@ -47,6 +49,7 @@ struct Inner {
     data_dir: PathBuf,
     /// The BitTorrent session (started only when a torrent needs it).
     torrents: Arc<das_torrent::Torrents>,
+    feed: Arc<public_trackers::Feed>,
     /// Torrents read but not added yet, by info hash.
     previews: Mutex<HashMap<String, Arc<das_torrent::Preview>>>,
     /// Since when the torrent session has had nothing to download or seed (ms, 0 = not idle).
@@ -144,6 +147,7 @@ impl Manager {
                 tools,
                 data_dir: data_dir.to_path_buf(),
                 torrents,
+                feed: Arc::new(public_trackers::Feed::new(data_dir)),
                 previews: Mutex::new(HashMap::new()),
                 torrents_idle_since: std::sync::atomic::AtomicI64::new(0),
                 torrents_viewed_at: std::sync::atomic::AtomicI64::new(0),
@@ -199,7 +203,13 @@ impl Manager {
         self.inner.engine.global_limiter().set_rate(s.speed_limit);
         self.inner.torrents.update_settings(torrent_jobs::torrent_settings(&s));
         self.inner.db.lock().save_settings(&s).map_err(|e| e.to_string())?;
+        let disable_feed = self.inner.settings.read().auto_public_trackers && !s.auto_public_trackers;
         *self.inner.settings.write() = s;
+        if disable_feed {
+            for hash in self.inner.torrents.hashes() {
+                let _ = self.inner.torrents.sync_public_trackers(&hash, &[]);
+            }
+        }
         self.inner.bandwidth.lock().reapply();
         self.inner.balance_bandwidth();
         self.inner.schedule();

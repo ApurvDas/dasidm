@@ -1,5 +1,6 @@
 <script lang="ts">
   // The quality picker for video and music links: a resolution, or a sound-only format.
+  import { untrack } from 'svelte';
   import { bytes, clock } from '../lib/format';
   import Icon from '../lib/Icon.svelte';
   import type { VideoInfo, VideoOption } from '../lib/types';
@@ -13,7 +14,7 @@
   const videoOpts = $derived(info.options.filter((o) => o.choice.kind === 'video'));
   const audioOpts = $derived(info.options.filter((o) => o.choice.kind === 'audio'));
   // Music sites start on sound; everything else on video.
-  let tab = $state<'video' | 'audio'>(/music\.|soundcloud|bandcamp/i.test(info.url) ? 'audio' : 'video');
+  let tab = $state<'video' | 'audio'>(/music\.|soundcloud|bandcamp/i.test(untrack(() => info.url)) ? 'audio' : 'video');
   const shown = $derived(tab === 'video' && videoOpts.length ? videoOpts : audioOpts);
 
   $effect(() => {
@@ -128,14 +129,14 @@
     display: flex;
     gap: 2px;
     padding: 2px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: rgb(255 255 255 / 0.04);
     border: 1px solid var(--line);
   }
   .seg button {
     height: 26px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -147,7 +148,7 @@
   }
   .seg button.on {
     color: var(--ivory);
-    background: rgb(255 255 255 / 0.1);
+    background: var(--selected);
   }
   .n {
     font-family: var(--mono);
@@ -159,7 +160,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius);
     overflow: auto;
     max-height: min(300px, 42vh);
   }
@@ -221,7 +222,7 @@
     margin-left: 8px;
     font-size: 11px;
     padding: 1px 6px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     border: 1px solid var(--line-strong);
     color: var(--ivory);
   }

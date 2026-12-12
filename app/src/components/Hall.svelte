@@ -7,7 +7,7 @@
   import { CATEGORIES, category, typeIcon, type ItemView } from '../lib/types';
   import { PHASE, isPostPhase, mediaLine } from '../lib/media';
 
-  const ROW = 34;
+  const ROW = 38;
   let viewport = $state<HTMLDivElement>();
   let scrollTop = $state(0);
   let height = $state(400);
@@ -116,11 +116,11 @@
   const sortMark = (k: SortKey) => (app.sort.key === k ? (app.sort.desc ? 'down' : 'up') : null);
 </script>
 
-<section class="hall" aria-label="All downloads">
+<section class="hall surface" aria-label="All downloads">
   <div class="bar">
     <label class="search">
       <Icon name="search" />
-      <input bind:this={searchEl} class="field" placeholder="Search names and links" bind:value={app.search} spellcheck="false" />
+      <input bind:this={searchEl} class="field" placeholder="Search" aria-label="Search names and links" bind:value={app.search} spellcheck="false" />
       <kbd>Ctrl F</kbd>
     </label>
     <div class="chips" class:compact role="group" aria-label="File type" bind:clientWidth={chipsRoom}>
@@ -162,7 +162,7 @@
     role="listbox"
     aria-label="Downloads"
   >
-    <div class="spacer" style:height="{rows.length * ROW}px">
+    <div class="spacer" style:--row-height="{ROW}px" style:height="{rows.length * ROW}px">
       {#each visible as i, n (i.id)}
         {@const p = app.progress[i.id]}
         <div
@@ -224,8 +224,8 @@
     {#if rows.length === 0}
       <div class="none">
         {#if Object.keys(app.items).length === 0}
-          <p>Nothing downloaded yet.</p>
-          <p class="hint">Copy a link and press <kbd>Ctrl V</kbd> here, or use <b>Add URL</b>.</p>
+          <p>Start your first download</p>
+          <button class="btn primary" onclick={() => (app.adding = true)}><Icon name="plus" />Add URL</button>
         {:else}
           <p>No downloads match.</p>
           <button class="btn" onclick={() => ((app.search = ''), (app.category = 'all'), (app.filter = 'all'))}>Clear filters</button>
@@ -239,9 +239,7 @@
   .hall {
     container-type: inline-size;
     min-width: 0;
-    background: var(--glass-hall);
-    box-shadow: var(--edge);
-    border: 1px solid var(--line);
+    background: var(--paper);
     border-radius: var(--radius);
     display: flex;
     flex-direction: column;
@@ -255,8 +253,8 @@
   }
   .search {
     position: relative;
-    flex: 0 1 240px;
-    min-width: 170px;
+    flex: 0 1 clamp(156px, 27cqw, 240px);
+    min-width: 156px;
     color: var(--fog);
   }
   .search :global(svg) {
@@ -278,7 +276,7 @@
     font-stretch: 75%;
     font-size: 10px;
     padding: 2px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius);
     border: 1px solid var(--line-strong);
     color: var(--fog);
   }
@@ -286,7 +284,8 @@
     position: relative;
     flex: 1;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
   .row {
     display: flex;
@@ -304,7 +303,7 @@
     flex: none;
     height: 28px;
     padding: 0 8px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -317,8 +316,9 @@
     background: var(--hover);
   }
   .chip.on {
-    color: var(--ivory);
-    background: rgb(255 255 255 / 0.09);
+    color: var(--paper);
+    background: var(--ivory);
+    --fog: var(--concrete);
   }
   .chip .n {
     font-family: var(--mono);
@@ -348,13 +348,14 @@
   .thead,
   .tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 100px 90px minmax(200px, 0.55fr) 130px;
+    grid-template-columns: minmax(0, 1fr) 100px 90px minmax(206px, 0.72fr) 114px;
     column-gap: 16px;
     align-items: center;
     padding: 0 14px;
   }
   .thead {
-    height: 28px;
+    height: 32px;
+    background: var(--concrete);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line-strong);
   }
@@ -386,7 +387,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden auto;
-    outline: none;
+    outline-offset: -2px;
   }
   .spacer {
     position: relative;
@@ -394,7 +395,7 @@
   .tr {
     position: absolute;
     inset: 0 0 auto 0;
-    height: 34px;
+    height: var(--row-height);
     border-bottom: 1px solid var(--line);
     contain: strict;
   }
@@ -406,7 +407,7 @@
     box-shadow: var(--selected-line);
   }
   .tr.lit {
-    box-shadow: inset 0 0 0 1px rgb(255 212 0 / 0.4);
+    box-shadow: inset 0 0 0 1px rgb(255 105 46 / 0.4);
   }
   .tr.done,
   .tr.queued {
@@ -440,7 +441,7 @@
      gets cut short. */
   .mini {
     flex: none;
-    width: 120px;
+    width: clamp(48px, 8cqw, 110px);
   }
   .pcv {
     flex: none;
@@ -474,14 +475,15 @@
   .more {
     position: absolute;
     right: 8px;
-    top: 4px;
+    top: 6px;
     width: 26px;
     height: 26px;
     display: grid;
     place-items: center;
-    border-radius: 5px;
+    border-radius: var(--radius);
     color: var(--fog);
-    background: rgb(26 31 37 / 0.92);
+    background: var(--paper);
+    border: 1px solid var(--line);
     opacity: 0;
     pointer-events: none;
   }
@@ -492,8 +494,8 @@
     pointer-events: auto;
   }
   .more:hover {
-    color: var(--ivory);
-    background: #2a3038;
+    color: var(--paper);
+    background: var(--ivory);
   }
   .none {
     position: absolute;
@@ -507,11 +509,7 @@
   }
   .none p:first-child {
     color: var(--ivory);
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .none b {
-    color: var(--ivory);
+    font: 600 24px/1 var(--gothic);
   }
 
   @container (max-width: 720px) {

@@ -20,22 +20,9 @@
   const pc = $derived(percent(loaded, size));
   const tl = $derived(p?.torrent);
   const isTorrent = $derived(item?.kind === 'torrent');
-  const seq = $derived(item ? String(Object.values(app.items).filter((i) => i.addedAt <= item.addedAt).length).padStart(4, '0') : '');
   const catName = $derived(CATEGORIES.find((c) => c.id === item?.category)?.name ?? 'Other');
   const ext = $derived(item?.fileName.match(/\.([a-z0-9]{1,6})$/i)?.[1].toUpperCase() ?? '');
 
-
-  /** Short source code for the route line, like an airport code: releases.ubuntu.com -> UBUNTU. */
-  function sourceCode(url: string) {
-    const h = host(url);
-    if (/^[\d.]+$/.test(h) || h.includes(':') || !h.includes('.')) return h;
-    const parts = h.split('.');
-    const tld = parts[parts.length - 1];
-    const sld = parts[parts.length - 2];
-    // example.co.uk / example.com.au: skip the short second-level label
-    const name = parts.length > 2 && tld.length === 2 && sld.length <= 3 ? parts[parts.length - 3] : sld;
-    return name;
-  }
 
   // What is inside a torrent, filling up file by file. Read while it downloads or seeds (the
   // session runs then anyway); a paused torrent keeps the last list instead of waking it.
@@ -72,7 +59,8 @@
   }
 </script>
 
-<aside class="pass-col" aria-label="Selected download">
+<aside class="pass-col surface" aria-label="Selected download">
+  <h2>File details</h2>
   {#if item}
     <article class="pass" class:failed={item.status === 'failed'}>
       {#if item.media}
@@ -92,39 +80,27 @@
           >
           {#if item.media?.channel}<span class="by">{item.media.channel}</span>{/if}
         </div>
-        <div class="seq">
-          <span class="lbl">Seq</span>
-          <b>{seq}</b>
-        </div>
       </header>
 
-      <!-- The route line: where it comes from and where it lands, like SFO → ORD. -->
-      <div class="route">
-        <div class="end">
-          {#if isTorrent}
-            <b class="code" title="Peers in the swarm">SWARM</b>
-            <span class="lbl full">From {tl ? `${tl.peers} peers · ${tl.seeds} seeds` : 'peers'}</span>
-          {:else if item.convert}
-            <b class="code" title="Music on this PC">FILES</b>
-            <span class="lbl full">From {item.convert.files} {item.convert.files === 1 ? 'file' : 'files'} on this PC</span>
-          {:else}
-            <b class="code" title={item.url}>{sourceCode(item.url)}</b>
-            <span class="lbl full" title={item.url}>From {host(item.url)}</span>
-          {/if}
-        </div>
-        <span class="arrow" aria-hidden="true"><Icon name="right" size={18} /></span>
-        <div class="end to">
-          <b class="code" title={item.saveDir}>{item.saveDir.split('\\').pop() || item.saveDir}</b>
-          <span class="lbl full" title={item.saveDir}>To {item.saveDir}</span>
+      {#if item.status === 'failed' && item.error}
+        <p class="err"><Icon name="alert" /> {item.error}</p>
+      {:else if item.convert?.note && (item.convert.failed || item.convert.skipped)}
+        <p class="err"><Icon name="alert" /> {item.convert.note}</p>
+      {/if}
+      <div class="meter">
+        <span class="lbl">Progress</span>
+        <strong>{item.status === 'done' ? '100%' : pc == null ? '—' : pc + '%'}</strong>
+        <div class="track" aria-hidden="true">
+          <div style:width="{item.status === 'done' ? 100 : pc ?? 0}%"></div>
         </div>
       </div>
       <div class="seg two">
-        <div><span class="lbl">Loaded</span><b>{bytes(loaded)}</b><span class="sub">of {bytes(size)}{pc != null ? ` · ${pc}%` : ''}</span></div>
+        <div><span class="lbl">Downloaded</span><b>{bytes(loaded)}</b><span class="sub">of {bytes(size)}</span></div>
         <div>
           {#if item.status === 'done'}
-            <span class="lbl">Arrived</span><b>{when(item.finishedAt)}</b>
+            <span class="lbl">Completed</span><b>{when(item.finishedAt)}</b>
           {:else if item.status === 'downloading'}
-            <span class="lbl">Done at</span><b>{doneAt(p?.eta)}</b><span class="sub">{duration(p?.eta)} left</span>
+            <span class="lbl">Finish time</span><b>{doneAt(p?.eta)}</b><span class="sub">{duration(p?.eta)} left</span>
           {:else}
             <span class="lbl">Status</span><b>{item.status === 'queued' ? 'Waiting' : item.status === 'paused' ? 'Paused' : 'Failed'}</b>
           {/if}
@@ -162,13 +138,26 @@
       </div>
       {/if}
 
+      <div class="route">
+        <span class="lbl">Source</span>
+        {#if isTorrent}
+          <span>{tl ? `${tl.peers} peers · ${tl.seeds} seeds` : 'Torrent'}</span>
+        {:else if item.convert}
+          <span>{item.convert.files} local files</span>
+        {:else}
+          <span title={item.url}>{host(item.url)}</span>
+        {/if}
+        <span class="lbl">Folder</span>
+        <span title={item.saveDir}>{item.saveDir}</span>
+      </div>
+
       <div class="scan">
         {#if isTorrent && item.status !== 'done'}
-          <PieceMap pieces={tl?.pieces} fallback={size ? loaded / size : 0} tone="paper" height={56} />
+          <PieceMap pieces={tl?.pieces} fallback={size ? loaded / size : 0} tone="paper" height={32} />
         {:else if item.status === 'done'}
           <div class="complete" aria-label="All parts on disk"></div>
         {:else}
-          <PartsMap {p} fallback={size ? loaded / size : 0} tone="paper" height={56} />
+          <PartsMap {p} fallback={size ? loaded / size : 0} tone="paper" height={32} />
         {/if}
         <div class="scanfoot">
           <span class="lbl">
@@ -180,7 +169,7 @@
                 ? ` · ${item.convert.skipped} left out`
                 : ''}{item.convert.failed ? ` · ${item.convert.failed} failed` : ''}{item.convert.keepsCover ? '' : ' · no cover art'}
             {:else if item.status === 'done'}
-              {catName} · all parts arrived
+              {catName} · complete
             {:else if item.status === 'downloading' && p?.phase}
               {catName} · {PHASE[p.phase]}
             {:else if item.status === 'downloading' && p}
@@ -196,12 +185,6 @@
           {/if}
         </div>
       </div>
-
-      {#if item.status === 'failed' && item.error}
-        <p class="err"><Icon name="alert" /> {item.error}</p>
-      {:else if item.convert?.note && (item.convert.failed || item.convert.skipped)}
-        <p class="err"><Icon name="alert" /> {item.convert.note}</p>
-      {/if}
     </article>
 
     <div class="actions">
@@ -242,7 +225,7 @@
   {:else}
     <div class="nothing">
       <p class="t">No download selected</p>
-      <p>Pick a row to see its pass: where it comes from, where it lands, and a live map of every connection.</p>
+      <p>Select a file to see its progress, source and destination.</p>
       <dl>
         <dt><kbd>Ctrl V</kbd></dt><dd>Add a copied link</dd>
         <dt><kbd>Space</kbd></dt><dd>Pause or resume</dd>
@@ -256,68 +239,74 @@
 
 <style>
   .pass-col {
-    background: var(--glass-pass);
-    box-shadow: var(--edge);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 14px;
+    background: var(--concrete);
+    padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;
     min-height: 0;
     overflow: auto;
+    scroll-padding-bottom: 112px;
+  }
+  h2 {
+    font: 700 26px/1 var(--gothic);
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  h2::after {
+    content: '';
+    height: 2px;
+    flex: 1;
+    background: var(--ivory);
   }
   .route {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    border-top: 1px dashed #a7aca4;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px 14px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
   }
-  .route .end {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .route .to {
-    text-align: right;
-  }
-  .route .code {
-    font-family: var(--gothic);
-    font-weight: 700;
-    font-size: 24px;
-    line-height: 1.05;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .route .arrow {
-    color: #15181c;
-  }
-  .route .full {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-transform: none;
-    letter-spacing: 0.02em;
+  .route span:not(.lbl) {
+    user-select: text;
+    overflow-wrap: anywhere;
   }
   .pass {
     flex: none;
-    background: var(--ivory);
-    color: #15181c;
-    border-radius: 12px;
-    overflow: hidden;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+    background: var(--paper);
+    border: 1px solid var(--outline);
   }
   header {
+    padding: 14px;
+    border-bottom: 1px solid var(--outline);
+  }
+  .meter {
+    padding: 10px 14px 16px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    padding: 14px 16px;
-    background: #e4e4dd;
+    align-items: center;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .meter strong {
+    font: 700 52px/1 var(--gothic);
+  }
+  .track {
+    grid-column: 1 / -1;
+    background: var(--track);
+    height: 12px;
+    position: relative;
+  }
+  .track div {
+    height: 100%;
+    background: var(--alert);
+  }
+  .track::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), var(--paper) calc(5% - 2px) 5%);
   }
   h3 {
     font-family: var(--mono);
@@ -333,10 +322,6 @@
     overflow: hidden;
     margin-top: 2px;
   }
-  .seq {
-    text-align: right;
-  }
-  .seq b,
   .seg b {
     display: block;
     font-family: var(--mono);
@@ -367,7 +352,7 @@
     display: block;
     margin-top: 2px;
     font-size: 12px;
-    color: #565d65;
+    color: var(--fog);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -379,7 +364,7 @@
     margin-top: 6px;
     font-size: 12px;
     font-weight: 600;
-    color: #3b4148;
+    color: var(--fog);
   }
   .kind :global(svg) {
     flex: none;
@@ -391,9 +376,9 @@
     font-weight: 600;
     letter-spacing: 0.06em;
     padding: 1px 5px;
-    border-radius: 3px;
-    border: 1px solid #b9b9b1;
-    color: #565d65;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    color: var(--fog);
   }
   .lbl {
     font-family: var(--mono);
@@ -402,17 +387,17 @@
     font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #565d65;
+    color: var(--fog);
   }
   .sub {
     font-family: var(--ui);
     font-size: 12px;
-    color: #565d65;
+    color: var(--fog);
     font-weight: 400;
   }
   .seg {
     display: grid;
-    border-top: 1px dashed #a7aca4;
+    border-top: 1px solid var(--line);
   }
   .seg.two {
     grid-template-columns: 1fr 1fr;
@@ -422,7 +407,7 @@
     grid-template-columns: 1.25fr 0.85fr 1.15fr;
   }
   .seg.three > div {
-    padding-inline: 13px;
+    padding-inline: 9px;
   }
   .seg.three b {
     font-size: 15px;
@@ -440,18 +425,18 @@
     text-overflow: ellipsis;
   }
   .seg > div + div {
-    border-left: 1px dashed #a7aca4;
+    border-left: 1px solid var(--line);
   }
   .scan {
-    border-top: 1px dashed #a7aca4;
+    border-top: 1px solid var(--line);
     padding: 12px 16px 14px;
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
   .complete {
-    height: 56px;
-    background: repeating-linear-gradient(90deg, #15181c 0 2px, transparent 2px 3px, #15181c 3px 4px, transparent 4px 6px, #15181c 6px 9px, transparent 9px 10px);
+    height: 4px;
+    background: var(--ok);
   }
   .scanfoot {
     display: flex;
@@ -465,15 +450,15 @@
     gap: 6px;
     height: 26px;
     padding: 0 10px;
-    border-radius: 5px;
-    background: #15181c;
-    color: var(--ivory);
+    border-radius: var(--radius);
+    background: var(--ivory);
+    color: var(--paper);
     font-weight: 600;
     font-size: 12px;
     white-space: nowrap;
   }
   .partsbtn:hover {
-    background: #2a3038;
+    background: var(--fog);
   }
   .unit {
     margin-left: 4px;
@@ -483,21 +468,33 @@
     gap: 8px;
     align-items: center;
     padding: 10px 16px;
-    background: #ffe3e3;
-    color: #8a1c1c;
+    background: var(--error-bg);
+    color: var(--error-text);
+    overflow-wrap: anywhere;
     font-weight: 600;
   }
   .actions {
     display: flex;
+    position: sticky;
+    bottom: -16px;
+    background: var(--concrete);
+    padding-block: 10px;
+    margin-top: -10px;
+    z-index: 1;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+  }
+  .actions .btn {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding-inline: 8px;
   }
   kbd {
     font-family: var(--mono);
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.55;
   }
@@ -507,7 +504,7 @@
     flex-direction: column;
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    background: rgb(0 0 0 / 0.12);
+    background: var(--paper);
     overflow: hidden;
   }
   .chead {
@@ -564,5 +561,14 @@
     opacity: 1;
     border-color: var(--line-strong);
     color: var(--fog);
+  }
+  @media (max-height: 680px) {
+    .pass-col { padding: 10px; gap: 8px; }
+    .actions { bottom: -10px; margin-top: -8px; padding-block: 8px; }
+    .actions kbd { display: none; }
+    header, .route, .scan, .seg > div, .meter { padding: 8px 10px; }
+    .meter strong { font-size: 34px; }
+    .track { height: 8px; }
+    .art { max-height: 96px; }
   }
 </style>

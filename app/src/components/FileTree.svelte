@@ -234,7 +234,7 @@
     display: grid;
     place-items: center;
     color: var(--fog);
-    border-radius: 4px;
+    border-radius: var(--radius);
     transform: rotate(90deg);
     transition: transform 0.14s ease-out;
   }
@@ -309,7 +309,7 @@
     flex: none;
     width: 84px;
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     background: rgb(255 255 255 / 0.07);
     overflow: hidden;
   }

@@ -3,6 +3,7 @@
   import { app, matchesFilter, run, type Filter } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import Mark from '../lib/Mark.svelte';
+  import logo from '../../src-tauri/icons/source.svg';
   import { version } from '../lib/version';
   import type { Status } from '../lib/types';
 
@@ -17,8 +18,8 @@
 
   const tabs: [Filter, string][] = [
     ['all', 'All'],
-    ['active', 'Loading'],
-    ['queued', 'Waiting'],
+    ['active', 'Active'],
+    ['queued', 'Queued'],
     ['paused', 'Paused'],
     ['done', 'Finished'],
     ['failed', 'Failed'],
@@ -39,9 +40,9 @@
   }
 </script>
 
-<header class="title" data-tauri-drag-region>
+<header class="title surface" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region title="DasIDM {version}">
-    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3" fill="#0b0d10" stroke="#2a3038" /><path d="M8 4v5M5.5 7.5L8 10l2.5-2.5" stroke="#ffd400" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /><rect x="4.5" y="11.5" width="7" height="1.4" rx=".7" fill="#ffd400" /></svg>
+    <img src={logo} width="28" height="28" alt="" draggable="false" data-tauri-drag-region />
     DASIDM
     <span class="ver" data-tauri-drag-region>v{version}</span>
   </span>
@@ -88,7 +89,8 @@
 <style>
   .title {
     min-width: 0;
-    height: 44px;
+    height: var(--title-height);
+    border-bottom: 2px solid var(--ink);
     display: flex;
     align-items: center;
     gap: 14px;
@@ -98,15 +100,16 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    font-family: var(--mono);
+    font-family: var(--gothic);
     font-stretch: 75%;
     font-weight: 700;
-    font-size: 15px;
-    letter-spacing: 0.08em;
+    font-size: 25px;
+    letter-spacing: 0.01em;
     padding-right: 6px;
   }
   .ver {
-    margin-left: -3px;
+    font-family: var(--mono);
+    font-stretch: 75%;
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.02em;
@@ -116,7 +119,8 @@
     display: flex;
     gap: 2px;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: auto;
+    scrollbar-width: none;
     flex: 0 1 auto;
   }
   .brand,
@@ -128,13 +132,16 @@
   .tab.keep {
     flex: none;
   }
-  @media (max-width: 1000px) {
+  @media (max-width: 1170px) {
     .tab:not(.keep):not(.on) .tl {
       display: none;
     }
   }
-  @media (max-width: 1100px) {
-    .tab {
+  @media (max-width: 1250px) {
+    .ver { display: none; }
+    .title { gap: 8px; }
+    .win button { width: 38px; }
+    .tabs .tab {
       padding: 0 7px;
       gap: 5px;
     }
@@ -143,9 +150,10 @@
     }
   }
   .tab {
-    height: 30px;
+    height: 32px;
+    flex: none;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 7px;
@@ -158,8 +166,10 @@
     background: var(--hover);
   }
   .tab.on {
-    color: var(--ivory);
-    background: rgb(255 255 255 / 0.09);
+    background: var(--ivory);
+    color: var(--paper);
+    --fog: var(--paper);
+    --bad: var(--paper);
   }
   .n {
     font-family: var(--mono);
@@ -180,7 +190,7 @@
     align-items: center;
   }
   .acts .on {
-    background: rgb(255 255 255 / 0.09);
+    background: var(--concrete);
   }
   .win {
     display: flex;
@@ -194,7 +204,7 @@
     color: var(--fog);
   }
   .win button:hover {
-    background: rgb(255 255 255 / 0.08);
+    background: var(--hover);
     color: var(--ivory);
   }
   .win .x:hover {

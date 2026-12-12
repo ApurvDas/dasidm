@@ -18,14 +18,14 @@
     flex: none;
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    border-radius: 0;
     display: inline-block;
   }
   .queued {
     box-shadow: inset 0 0 0 1.5px var(--fog);
   }
   .downloading {
-    background: var(--ivory);
+    background: var(--alert);
   }
   .paused {
     background: linear-gradient(90deg, var(--fog) 0 35%, transparent 35% 65%, var(--fog) 65%);

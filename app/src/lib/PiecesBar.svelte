@@ -1,6 +1,6 @@
 <script lang="ts">
   // A download's bar cut into its pieces: one cell per part a connection is fetching, each
-  // filling on its own from where it starts, with a yellow head where it is writing. Finished
+  // filling on its own from where it starts, with a bright head where it is writing. Finished
   // stretches are solid, untouched ones dark. Torrents show their pieces folded into cells.
   import type { Progress } from './types';
 
@@ -98,7 +98,7 @@
   .bar {
     position: relative;
     width: 100%;
-    border-radius: 2px;
+    border-radius: 0;
     overflow: hidden;
     contain: layout paint;
   }
@@ -109,14 +109,14 @@
     top: 0;
     bottom: 0;
     overflow: hidden;
-    background: rgb(255 255 255 / 0.08);
+    background: var(--line);
   }
   .fill {
     position: absolute;
     left: 0;
     top: 0;
     bottom: 0;
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
     transition: width 0.4s ease-out;
   }
   .steel .fill {

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectsBuilder};
-use tauri::{AppHandle, Emitter, Manager as _, RunEvent, State, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager as _, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 struct App {
     core: Manager,
@@ -484,6 +484,10 @@ async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
 }
 
 fn show_main(app: &AppHandle) {
+    open_main(app, false);
+}
+
+fn open_main(app: &AppHandle, startup: bool) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -497,20 +501,21 @@ fn show_main(app: &AppHandle) {
         });
         return;
     }
-    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let page = if startup { "index.html?startup" } else { "index.html" };
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()))
         .title("DasIDM")
         .inner_size(1280.0, 820.0)
         .min_inner_size(920.0, 580.0)
         .decorations(false)
         .transparent(true)
-        .theme(Some(Theme::Dark))
         .effects(EffectsBuilder::new().effect(Effect::Mica).build())
         // Fewer helper processes and background services in WebView2. The glass is drawn by
         // the Windows compositor (Mica), so the page renders in software: measured ~111 MB
         // private with the window open instead of ~200 MB with GPU rendering.
+        // The local UI plays its startup cue before the first user gesture.
         .additional_browser_args(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,AutofillServerCommunication,msEdgeShopping \
-             --disable-background-networking --renderer-process-limit=1 \
+             --disable-background-networking --renderer-process-limit=1 --autoplay-policy=no-user-gesture-required \
              --disable-gpu --in-process-gpu --disable-gpu-compositing",
         )
         .build();
@@ -690,7 +695,8 @@ fn main() {
                 .build(app)?;
 
             if !start_hidden {
-                show_main(&handle);
+                // A direct launch gets the intro once. Links, Firefox and tray restores go straight in.
+                open_main(&handle, args.len() == 1);
             }
             Ok(())
         })

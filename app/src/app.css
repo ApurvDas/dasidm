@@ -21,33 +21,36 @@
 }
 
 :root {
-  /* Gate board on smoked glass. Ground is Windows Mica; panels are tinted glass over it. */
-  --ink: #0b0d10;
-  --slate: #1c2127;
-  --steel: #6b7178;
-  --fog: #9aa1a9; /* secondary text, 7:1 on glass panels */
-  --ivory: #f2f2ee;
-  --alert: #ffd400;
-  --alert-ink: #1a1600;
-  --ok: #4cc38a;
-  --bad: #ff6b6b;
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.14);
-  --glass-board: rgb(11 13 16 / 0.6);
-  --glass-hall: rgb(16 19 23 / 0.64);
-  --glass-pass: rgb(13 16 19 / 0.56);
-  /* Light catching the top edge of a glass panel. */
-  --edge: inset 0 1px 0 rgb(255 255 255 / 0.07);
-  --hover: rgb(255 255 255 / 0.045);
-  /* Selection is ivory; yellow is reserved for change and the primary action. */
-  --selected: rgb(242 242 238 / 0.08);
-  --selected-line: inset 0 0 0 1px rgb(242 242 238 / 0.28);
+  /* Charcoal palette. Mixed mode uses this for transfers and dialogs. */
+  --ink: #1b1c19;
+  --slate: #282924;
+  --steel: #84857d;
+  --fog: #c1c1b8;
+  --ivory: #f6f5ed;
+  --alert: #ff692e;
+  --alert-ink: #161612;
+  --ok: #8edab5;
+  --bad: #ff9583;
+  --line: #41423c;
+  --line-strong: #62635b;
+  --panel: #20211e;
+  --paper: #252621;
+  --concrete: #191a18;
+  --accent-text: #ff814d;
+  --track: #494a43;
+  --field: #171815;
+  --outline: #797a70;
+  --error-bg: #48251e;
+  --error-text: #ffb8a6;
+  --hover: #32332e;
+  --selected: #393a34;
+  --selected-line: inset 4px 0 var(--alert);
 
   --mono: 'Martian Mono', ui-monospace, monospace;
   --gothic: 'Barlow Condensed', 'Segoe UI Variable Display', sans-serif;
   --ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --row: 34px;
-  --radius: 8px;
+  --title-height: 56px;
+  --radius: 0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
   color-scheme: dark;
@@ -72,18 +75,44 @@ body,
   overflow: hidden;
 }
 
-/* Mica supplies the ground inside the app; this only shows outside Tauri (browser preview). */
 body {
-  background: transparent;
+  background: var(--ink);
   user-select: none;
   cursor: default;
 }
 
-body.preview {
-  background:
-    radial-gradient(900px 600px at 12% 8%, #29466a, transparent 70%),
-    radial-gradient(700px 500px at 88% 92%, #4d3a2c, transparent 70%),
-    #0c1016;
+/* In mixed mode only the title, history and inspector use concrete surfaces. */
+:root[data-theme="light"],
+:root[data-theme="mixed"] .surface {
+  color-scheme: light;
+  --paper: #f2f1eb;
+  --concrete: #e3e2da;
+  --panel: #ebebe4;
+  --ivory: var(--ink);
+  --fog: #55564e;
+  --line: #cacac1;
+  --line-strong: #94958b;
+  --hover: #dbdbd2;
+  --selected: #ffdfcc;
+  --bad: #a42514;
+  --ok: #166445;
+  --accent-text: #b53200;
+  --track: #d5d4ca;
+  --field: #faf9f4;
+  --outline: var(--ink);
+  --error-bg: #ffe3e3;
+  --error-text: #8a1c1c;
+  color: var(--ivory);
+}
+.surface {
+  background: var(--paper);
+}
+.surface .btn:not(.ghost) {
+  border-color: var(--outline);
+}
+.surface .btn:focus-visible, .surface .field:focus {
+  outline: 2px solid var(--ivory);
+  outline-offset: 1px;
 }
 
 button,
@@ -105,14 +134,14 @@ select {
 }
 
 ::selection {
-  background: rgb(255 212 0 / 0.35);
+  background: rgb(255 105 46 / 0.35);
   color: var(--ivory);
 }
 
 :focus-visible {
   outline: 2px solid var(--alert);
   outline-offset: 1px;
-  border-radius: 4px;
+  border-radius: var(--radius);
 }
 
 ::-webkit-scrollbar {
@@ -123,13 +152,13 @@ select {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.12);
+  background: var(--line-strong);
   border: 3px solid transparent;
   background-clip: padding-box;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.22);
+  background: var(--fog);
   background-clip: padding-box;
   border: 3px solid transparent;
 }
@@ -146,23 +175,23 @@ select {
 }
 
 .btn {
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--line-strong);
   background: rgb(255 255 255 / 0.04);
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   transition: background 120ms var(--ease), border-color 120ms var(--ease);
 }
 .btn:hover {
-  background: rgb(255 255 255 / 0.09);
+  background: var(--hover);
 }
 .btn:active {
-  background: rgb(255 255 255 / 0.13);
+  transform: translateY(1px);
 }
 .btn:disabled {
   opacity: 0.4;
@@ -174,7 +203,7 @@ select {
   color: var(--alert-ink);
 }
 .btn.primary:hover {
-  background: #ffe14d;
+  background: #ff8958;
 }
 .btn.danger {
   color: var(--bad);
@@ -192,9 +221,9 @@ select {
   height: 32px;
   width: 100%;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--line-strong);
-  background: rgb(0 0 0 / 0.35);
+  background: var(--field);
   outline: none;
 }
 .field:focus {
@@ -210,10 +239,10 @@ select.field {
   background-position: right 9px center;
 }
 select.field:hover {
-  border-color: rgb(255 255 255 / 0.24);
+  border-color: var(--fog);
 }
 select.field option {
-  background: #14171c;
+  background: var(--panel);
   color: var(--ivory);
 }
 .field::placeholder {

@@ -381,26 +381,27 @@
 <style>
   .scrim {
     position: fixed;
-    inset: 44px 0 0 0;
+    inset: var(--title-height) 0 0;
     background: rgb(0 0 0 / 0.35);
     z-index: 20;
   }
   .sheet {
     position: fixed;
-    top: 46px;
+    top: calc(var(--title-height) + 8px);
     right: 14px;
     width: 560px;
-    max-height: calc(100vh - 60px);
+    max-height: calc(100vh - var(--title-height) - 22px);
     overflow: auto;
     z-index: 21;
-    background: #14171c;
+    background: var(--panel);
     border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 0 18px 48px rgb(0 0 0 / 0.5);
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    border-top: 3px solid var(--alert);
     animation: drop 220ms var(--ease);
   }
   @keyframes drop {
@@ -431,7 +432,7 @@
   }
   .more {
     font-size: 11px;
-    color: var(--alert);
+    color: var(--accent-text);
     font-variant-numeric: tabular-nums;
   }
   .clip {
@@ -440,7 +441,7 @@
     top: 9px;
     font-size: 11px;
     padding: 2px 7px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     color: var(--fog);
     border: 1px solid var(--line-strong);
     pointer-events: none;
@@ -487,7 +488,7 @@
   }
   .track {
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--radius);
     background: rgb(255 255 255 / 0.08);
     overflow: hidden;
   }
@@ -510,13 +511,13 @@
   .tag {
     font-size: 12px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: rgb(76 195 138 / 0.15);
     color: var(--ok);
   }
   .tag.no {
-    background: rgb(255 212 0 / 0.12);
-    color: var(--alert);
+    background: rgb(255 105 46 / 0.12);
+    color: var(--accent-text);
   }
   .bad {
     color: var(--bad);
@@ -558,7 +559,7 @@
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.55;
   }

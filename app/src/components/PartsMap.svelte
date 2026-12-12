@@ -1,6 +1,6 @@
 <script lang="ts">
   // The whole file as one bar. Loaded bytes are filled; each live part is a framed band
-  // (one connection) with a head where it is writing. A split drops a cut and flashes yellow.
+  // (one connection) with a head where it is writing. A split drops a cut and flashes orange.
   import { app } from '../lib/state.svelte';
   import { box, glide, flash, cut } from '../lib/motion';
   import type { Progress } from '../lib/types';
@@ -46,7 +46,7 @@
   .map {
     position: relative;
     width: 100%;
-    border-radius: 4px;
+    border-radius: var(--radius);
     overflow: hidden;
     contain: layout paint;
   }
@@ -103,44 +103,46 @@
     background: rgb(255 255 255 / 0.05);
   }
   .glass .loaded {
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
   }
   .glass .hole {
-    background: #15191e;
+    background: var(--panel);
   }
   .glass .band {
     border: 1px solid rgb(242 242 238 / 0.32);
     border-left-color: rgb(242 242 238 / 0.75);
   }
   .glass .num {
-    color: var(--fog);
+    color: var(--paper);
+    background: var(--ivory);
+    padding: 1px 3px;
   }
 
   /* On the ivory pass: loaded bytes print as the scannable block. */
   .paper .loaded {
     background: repeating-linear-gradient(
       90deg,
-      #15181c 0 2px,
+      var(--ivory) 0 2px,
       transparent 2px 3px,
-      #15181c 3px 4px,
+      var(--ivory) 3px 4px,
       transparent 4px 6px,
-      #15181c 6px 9px,
+      var(--ivory) 6px 9px,
       transparent 9px 10px
     );
   }
   .paper .hole {
-    background: #d6d6cf;
+    background: var(--track);
   }
   .paper .band {
     border: 1px solid rgb(21 24 28 / 0.35);
-    border-left: 1px solid #15181c;
+    border-left: 1px solid var(--ivory);
   }
   .paper .head {
-    background: #c9a300;
+    background: #d3480f;
     width: 3px;
   }
   .paper .num {
-    color: #565d65;
+    color: var(--fog);
   }
   .band.new {
     border-color: var(--alert);

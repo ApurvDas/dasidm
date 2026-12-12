@@ -1,10 +1,8 @@
 <script lang="ts">
   import { PHASE_BOARD, isPostPhase } from '../lib/media';
-  import { flip, type FlipParams } from 'svelte/animate';
   import { app, select, seen } from '../lib/state.svelte';
   import { bytes, doneAt, percent, speed, speedParts } from '../lib/format';
   import PiecesBar from '../lib/PiecesBar.svelte';
-  import { reducedMotion } from '../lib/motion';
   import Icon from '../lib/Icon.svelte';
   import type { ItemView } from '../lib/types';
 
@@ -19,14 +17,6 @@
   let rankedOnEta: Record<string, boolean> = {};
   const etaSince: Record<string, number> = {};
   const fade: Record<string, ReturnType<typeof setTimeout>> = {};
-
-  /** Glide rows that changed places; a row whose size changed moved because the layout did
-   *  (window maximised or resized), and gliding it from the old layout would squash the board. */
-  function reorder(node: Element, rects: { from: DOMRect; to: DOMRect }, params: FlipParams) {
-    const { from, to } = rects;
-    if (Math.abs(from.height - to.height) > 0.5 || Math.abs(from.width - to.width) > 0.5) return { duration: 0 };
-    return flip(node, rects, params);
-  }
 
   function rank() {
     const loading = Object.values(app.items).filter((i) => i.status === 'downloading');
@@ -90,6 +80,7 @@
   });
 
   const rows = $derived(order.map((id) => app.items[id]).filter(Boolean));
+  const activeCount = $derived(Object.values(app.items).filter((item) => item.status === 'downloading').length);
   const hiddenCount = $derived(
     Object.values(app.items).filter((i) => i.status === 'downloading' || i.status === 'queued').length - rows.length,
   );
@@ -140,12 +131,12 @@
   }
 </script>
 
-<section class="board" aria-label="Departures: active downloads ranked by finish time">
+<section class="board" aria-label="Transfers: active downloads ranked by finish time">
   <header class="head">
     <div class="title">
-      <h2>Departures</h2>
+      <h2>Transfers</h2>
       {#if online}
-        <span class="cap">{app.totals.active} loading · {app.totals.queued} waiting</span>
+        <span class="cap">{activeCount} active / {app.totals.queued} queued</span>
       {:else}
         <span class="cap offline">No network · downloads resume when you're back online</span>
       {/if}
@@ -157,12 +148,12 @@
       </svg>
     </div>
     <div class="figure">
-      <span class="cap">Total speed</span>
+      <span class="cap">Download speed</span>
       <span class="big">{bigNum}<small>{bigUnit}</small></span>
     </div>
     <div class="figure">
-      <span class="cap">All done at</span>
-      <span class="big">{app.totals.active ? doneAt(app.totals.eta) : '--:--'}<small>{bytes(app.totals.remainingBytes)} left</small></span>
+      <span class="cap">Finish time</span>
+      <span class="big">{activeCount ? doneAt(app.totals.eta) : '--:--'}<small>{bytes(app.totals.remainingBytes)} left</small></span>
     </div>
   </header>
 
@@ -179,7 +170,6 @@
         class:lit={app.lit[i.id] === 'moved'}
         class:waiting={i.status === 'queued'}
         class:sel={app.selected === i.id}
-        animate:reorder={{ duration: reducedMotion() ? 0 : 520, easing: (t) => 1 - Math.pow(1 - t, 4) }}
         onclick={() => select(i.id)}
         oncontextmenu={(e) => {
           e.preventDefault();
@@ -200,7 +190,7 @@
     {:else}
       <div class="empty">
         <span class="time">--:--</span>
-        <span>No departures. Paste a link (Ctrl+V) or press <b>Add URL</b>.</span>
+        <span>No active transfers. Paste a link with <b>Ctrl V</b>.</span>
       </div>
     {/each}
     {#if hiddenCount > 0}
@@ -214,11 +204,10 @@
     container-type: inline-size;
     min-width: 0;
     overflow: hidden;
-    background: var(--glass-board);
-    box-shadow: var(--edge);
-    border: 1px solid var(--line);
+    background: var(--panel);
+    border-bottom: 2px solid var(--ink);
     border-radius: var(--radius);
-    padding: 14px 16px 10px;
+    padding: 18px 20px 12px;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -228,22 +217,25 @@
     grid-template-columns: auto minmax(120px, 1fr) auto auto;
     align-items: end;
     gap: 28px;
-    padding-bottom: 12px;
+    padding-bottom: 14px;
   }
   h2 {
     font-family: var(--gothic);
     font-weight: 700;
-    font-size: 34px;
+    font-size: 40px;
     line-height: 1;
     letter-spacing: 0.03em;
     text-transform: uppercase;
     margin-bottom: 4px;
   }
   .offline {
-    color: var(--alert);
+    color: var(--accent-text);
   }
   .trace {
-    height: 48px;
+    height: 52px;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 100% 25%, 24px 100%;
     align-self: center;
   }
   .trace svg {
@@ -255,15 +247,15 @@
     visibility: hidden;
   }
   .area {
-    fill: rgb(242 242 238 / 0.07);
+    fill: rgb(255 105 46 / 0.14);
     stroke: none;
   }
   .line {
     fill: none;
-    stroke: var(--ivory);
+    stroke: var(--alert);
     stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
-    opacity: 0.8;
+    opacity: 1;
   }
   .figure {
     display: flex;
@@ -297,7 +289,8 @@
     align-items: center;
   }
   .cols {
-    height: 26px;
+    height: 30px;
+    border-top: 1px solid var(--line-strong);
     border-bottom: 1px solid var(--line-strong);
     padding: 0 10px;
   }
@@ -312,13 +305,13 @@
     position: relative;
     width: 100%;
     height: 46px;
-    padding: 0 10px;
+    padding: 0 10px 5px;
     text-align: left;
     border-bottom: 1px solid var(--line);
     font-family: var(--mono);
     font-stretch: 75%;
     font-weight: 500;
-    font-size: 16px;
+    font-size: 14px;
     letter-spacing: 0.01em;
     transition: background 160ms var(--ease);
   }
@@ -330,13 +323,14 @@
     box-shadow: var(--selected-line);
   }
   .row.lit {
-    background: rgb(255 212 0 / 0.1);
-    box-shadow: inset 0 0 0 1px rgb(255 212 0 / 0.45);
+    background: rgb(255 105 46 / 0.1);
+    box-shadow: inset 0 0 0 1px rgb(255 105 46 / 0.45);
   }
   .row.waiting {
     color: var(--fog);
   }
   .time {
+    color: var(--accent-text);
     font-family: var(--gothic);
     font-weight: 600;
     font-size: 22px;
@@ -351,8 +345,10 @@
     white-space: nowrap;
   }
   .st {
-    font-size: 13px;
-    letter-spacing: 0.06em;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: 0.02em;
     color: var(--fog);
     white-space: nowrap;
   }
@@ -363,7 +359,7 @@
     color: var(--alert-ink);
     background: var(--alert);
     padding: 3px 7px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     font-weight: 700;
   }
   .strip {
@@ -386,6 +382,7 @@
   }
   /* Short windows: keep room for the full list below. */
   @media (max-height: 760px) {
+    .board { padding-block: 10px 4px; }
     .rows {
       max-height: calc(3 * 46px);
     }
@@ -401,10 +398,10 @@
   }
 
   /* Narrow windows: the board keeps every column but tightens, and drops the trace. */
-  @container (max-width: 820px) {
+  @container (max-width: 790px) {
     .head {
       grid-template-columns: auto 1fr auto;
-      gap: 18px;
+      gap: 14px;
     }
     .trace {
       display: none;

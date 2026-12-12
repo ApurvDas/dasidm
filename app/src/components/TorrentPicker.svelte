@@ -14,7 +14,7 @@
 
   const total = $derived(preview.files.filter((f) => chosen.has(f.index)).reduce((a, f) => a + f.size, 0));
   const all = $derived(chosen.size === preview.files.length);
-  const defaults = $derived((app.settings?.defaultTrackers ?? '').split(/\s+/).filter(Boolean).length);
+  const defaults = $derived(preview.private ? 0 : (app.settings?.defaultTrackers ?? '').split(/\s+/).filter(Boolean).length);
 
   /** Folders inside the torrent (its own top folder included). */
   const folders = $derived(
@@ -56,7 +56,11 @@
       Trackers <span class="n">{preview.trackers.length} in the torrent{defaults ? ` + ${defaults} from Settings` : ''}</span>
     </summary>
     <textarea class="field" bind:value={trackers} rows="3" spellcheck="false" placeholder="Extra trackers, one per line (udp://…, https://…)"></textarea>
-    <span class="hint">You can add, edit or remove trackers later in the torrent view too.</span>
+    {#if !preview.private && app.settings?.autoPublicTrackers}
+      <span class="hint">DasIDM also refreshes the public tracker list when the download starts.</span>
+    {:else}
+      <span class="hint">You can add, edit or remove trackers later in the torrent view too.</span>
+    {/if}
   </details>
 </div>
 
@@ -127,7 +131,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius);
     overflow: auto;
     max-height: min(260px, 36vh);
   }

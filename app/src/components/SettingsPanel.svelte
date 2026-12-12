@@ -41,19 +41,6 @@
     }
   }
 
-  // Public trackers for every new torrent: merged into the list, never replacing it.
-  let fetchingTrackers = $state(false);
-  async function addPublicTrackers() {
-    fetchingTrackers = true;
-    const list = await run(api.publicTrackers());
-    fetchingTrackers = false;
-    if (!list) return;
-    const have = s.defaultTrackers.split(/\s+/).filter(Boolean);
-    const fresh = list.filter((t) => !have.includes(t));
-    s.defaultTrackers = [...have, ...fresh].join('\n');
-    toast(fresh.length ? `Added ${fresh.length} public trackers; Save to keep them` : 'Those trackers are already in the list');
-  }
-
   async function browse() {
     const picked = await run(api.pickFolder(s.downloadDir));
     if (picked) s.downloadDir = picked;
@@ -151,12 +138,15 @@
     </span>
   {/if}
   <label>
-    <span class="cap">Trackers for every new torrent</span>
+    <span class="cap">Custom trackers for new public torrents</span>
     <textarea class="field area" rows="3" spellcheck="false" bind:value={s.defaultTrackers} placeholder="One per line: udp://…, https://…"></textarea>
   </label>
   <div class="trackrow">
-    <button class="btn" onclick={addPublicTrackers} disabled={fetchingTrackers}><Icon name="search" />{fetchingTrackers ? 'Getting the list…' : 'Add public trackers'}</button>
-    <span class="hint">Today's list from github.com/ngosang/trackerslist. More trackers find more peers on public torrents.</span>
+    <label class="check">
+      <input type="checkbox" bind:checked={s.autoPublicTrackers} />
+      <span>Refresh public trackers on start and resume</span>
+    </label>
+    <span class="hint">Uses the full ngosang/trackerslist feed and saves the last successful list for offline use.</span>
   </div>
   <div class="two">
     <label>
@@ -200,8 +190,8 @@
 
 <style>
   .panel {
-    background: var(--glass-pass);
-    border: 1px solid var(--line);
+    background: var(--panel);
+    border-left: 1px solid var(--line-strong);
     border-radius: var(--radius);
     padding: 14px 16px;
     display: flex;
@@ -216,9 +206,9 @@
     align-items: center;
   }
   h3 {
-    font-family: var(--mono);
+    font-family: var(--gothic);
     font-stretch: 75%;
-    font-size: 20px;
+    font-size: 24px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;

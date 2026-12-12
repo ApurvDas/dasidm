@@ -176,6 +176,7 @@ let settings: Settings = {
   seedRatio: 1,
   seedMinutes: 0,
   defaultTrackers: '',
+  autoPublicTrackers: true,
   // ?welcome previews a fresh install's first start (the welcome tour).
   welcomed: !new URLSearchParams(location.search).has('welcome'),
   downloadDir: 'C:\\Users\\you\\Downloads',

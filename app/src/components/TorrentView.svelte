@@ -153,7 +153,7 @@
     <button class="btn ghost" onclick={close}><Icon name="close" />Back to list<kbd>Esc</kbd></button>
   </header>
 
-  <nav class="tabs" role="tablist" aria-label="Torrent details">
+  <div class="tabs" role="tablist" aria-label="Torrent details">
     <button role="tab" aria-selected={tab === 'trackers'} class:on={tab === 'trackers'} onclick={() => (tab = 'trackers')}>
       Trackers <span class="n">{working}/{trackers.length}</span>
     </button>
@@ -163,7 +163,7 @@
     <button role="tab" aria-selected={tab === 'pieces'} class:on={tab === 'pieces'} onclick={() => (tab = 'pieces')}>
       Pieces <span class="n">{percent(loaded, size) ?? 0}%</span>
     </button>
-  </nav>
+  </div>
 
   {#if tab === 'trackers'}
     <div class="cols cap trk" role="row">
@@ -262,8 +262,7 @@
     position: absolute;
     inset: 0;
     z-index: 5;
-    background: var(--glass-board);
-    box-shadow: var(--edge);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     padding: 14px 16px 10px;
@@ -274,7 +273,7 @@
   }
   header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(5, auto) auto;
+    grid-template-columns: minmax(0, 1fr) repeat(6, auto);
     gap: 24px;
     align-items: end;
     padding-bottom: 12px;
@@ -324,7 +323,7 @@
     font-stretch: 75%;
     font-size: 10px;
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid currentColor;
     opacity: 0.55;
   }
@@ -336,7 +335,7 @@
   .tabs button {
     height: 30px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 7px;
@@ -349,7 +348,7 @@
   }
   .tabs button.on {
     color: var(--ivory);
-    background: rgb(255 255 255 / 0.09);
+    background: var(--selected);
   }
   .n {
     font-family: var(--mono);
@@ -549,23 +548,24 @@
   .k {
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius);
     margin-left: 10px;
   }
   .k.on {
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
   }
   .k.off {
-    background: #15191e;
+    background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .explain {
     color: var(--fog);
     max-width: 75ch;
   }
-  @container (max-width: 820px) {
+  @container (max-width: 880px) {
     header {
-      grid-template-columns: minmax(0, 1fr) repeat(3, auto) auto;
+      grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+      gap: 12px;
     }
     header .fig:nth-of-type(4),
     header .fig:nth-of-type(5) {
@@ -578,6 +578,17 @@
     .trk > :nth-child(6),
     .trk > :nth-child(7) {
       display: none;
+    }
+  }
+  @container (max-width: 690px) {
+    header .fig:last-of-type, header kbd {
+      display: none;
+    }
+    header {
+      grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+    }
+    h2, .big {
+      font-size: 26px;
     }
   }
 </style>

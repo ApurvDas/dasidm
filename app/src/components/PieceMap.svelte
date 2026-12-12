@@ -28,7 +28,7 @@
     display: flex;
     gap: 1px;
     width: 100%;
-    border-radius: 4px;
+    border-radius: var(--radius);
     overflow: hidden;
   }
   .bar {
@@ -47,16 +47,16 @@
     background: transparent;
   }
   .paper .bar {
-    background: #d9d9d2;
+    background: var(--track);
   }
   .paper .bar::after {
-    background: #15181c;
+    background: var(--ivory);
   }
   .board .bar {
-    background: #15191e;
+    background: var(--panel);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04);
   }
   .board .bar::after {
-    background: rgb(242 242 238 / 0.82);
+    background: var(--ivory);
   }
 </style>

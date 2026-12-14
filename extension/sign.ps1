@@ -25,25 +25,47 @@ Write-Host "Signing DasIDM for Firefox, version $version ($channel)"
 Write-Host '(Mozilla takes each version number once; a later change needs a higher one.)'
 Write-Host ''
 
-$issuer = (Read-Host 'JWT issuer (looks like user:12345678:123)').Trim()
-$secure = Read-Host 'JWT secret (hidden as you type)' -AsSecureString
-if (-not $issuer -or $secure.Length -eq 0) { throw 'Both the JWT issuer and the JWT secret are needed.' }
+function Read-MozillaSigningField {
+    param([string]$Label, [string]$Pattern, [string]$Hint)
+    while ($true) {
+        $field = Read-Host "$Label (hidden, leave blank to cancel)" -AsSecureString
+        if ($field.Length -eq 0) {
+            $field.Dispose()
+            throw 'Signing cancelled.'
+        }
+        if ([System.Net.NetworkCredential]::new('', $field).Password.Trim() -cmatch $Pattern) {
+            return $field
+        }
+        $field.Dispose()
+        Write-Host $Hint -ForegroundColor Yellow
+    }
+}
 
-$webExt = @('web-ext', 'sign', "--channel=$channel", '--source-dir', 'firefox', '--artifacts-dir', 'dist', '--ignore-files', 'rules.test.mjs')
+Write-Host 'Use the active key for your DasIDM developer account at https://addons.mozilla.org/developers/addon/api/key/'
+Write-Host 'Copy the complete JWT issuer including user: and both numbers. Use the secret from that same key.'
+Write-Host 'Enter credentials only here. Neither value is saved by this script.'
+
+$webExt = @('sign', "--channel=$channel", '--source-dir', 'firefox', '--artifacts-dir', 'dist', '--ignore-files', 'rules.test.mjs', '.amo-upload-uuid')
 # A listed version waits for Mozilla's reviewers (often days): stop once it is uploaded and
 # passed the automatic checks, instead of waiting and timing out.
 if ($Listed) { $webExt += @('--amo-metadata', 'amo\metadata.json', '--approval-timeout', '0') }
 $before = @(Get-ChildItem 'dist' -Filter '*.xpi' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+$issuer = $null
+$secure = $null
 try {
-    $env:WEB_EXT_API_KEY = $issuer
+    $issuer = Read-MozillaSigningField 'JWT issuer' '^user:[0-9]+:[0-9]+$' 'Expected user: followed by two numbers separated by a colon. Copy the entire issuer from Mozilla.'
+    $secure = Read-MozillaSigningField 'JWT secret' '^[0-9a-fA-F]{64}$' 'Expected the 64 hexadecimal characters of the JWT secret. Omit quotes, labels and spaces.'
+    $env:WEB_EXT_API_KEY = [System.Net.NetworkCredential]::new('', $issuer).Password.Trim()
     $env:WEB_EXT_API_SECRET = [System.Net.NetworkCredential]::new('', $secure).Password.Trim()
+    if (-not $env:WEB_EXT_API_KEY -or -not $env:WEB_EXT_API_SECRET) { throw 'Both the JWT issuer and the JWT secret are needed.' }
     # Mozilla checks it automatically first; this usually takes a few minutes.
-    npx @webExt
+    & '.\node_modules\.bin\web-ext.cmd' @webExt
     if ($LASTEXITCODE -ne 0) { throw "Signing failed (web-ext exit code $LASTEXITCODE). See the messages above." }
 }
 finally {
     Remove-Item Env:WEB_EXT_API_KEY, Env:WEB_EXT_API_SECRET -ErrorAction SilentlyContinue
-    $secure.Dispose()
+    if ($null -ne $issuer) { $issuer.Dispose() }
+    if ($null -ne $secure) { $secure.Dispose() }
 }
 
 Write-Host ''

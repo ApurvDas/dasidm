@@ -61,19 +61,21 @@ test('file names', () => {
   assert.equal(R.cleanName('..'), undefined);
 });
 
-test('a failed repeat handoff leaves the new download in Firefox', async () => {
+function fixture(replies, prefs = {}, state = 'in_progress') {
   const actions = [];
   const ignoreListener = { addListener() {} };
-  let onCreated;
-  let attempts = 0;
+  let onCreated, headers;
+  const calls = [];
+  const cancelled = new Set();
   const browser = {
-    storage: { local: { get: async (defaults) => defaults }, onChanged: ignoreListener },
-    webRequest: { onSendHeaders: ignoreListener, onHeadersReceived: ignoreListener },
+    storage: { local: { get: async (defaults) => ({ ...defaults, ...prefs }) }, onChanged: ignoreListener },
+    webRequest: { onSendHeaders: ignoreListener, onHeadersReceived: { addListener(fn) { headers = fn; } } },
     downloads: {
       onCreated: { addListener(fn) { onCreated = fn; } },
       pause: async (id) => { actions.push(['pause', id]); },
       resume: async (id) => { actions.push(['resume', id]); },
-      cancel: async (id) => { actions.push(['cancel', id]); },
+      search: async ({ id }) => [{ state: cancelled.has(id) ? 'interrupted' : state }],
+      cancel: async (id) => { actions.push(['cancel', id]); cancelled.add(id); },
       erase: async ({ id }) => { actions.push(['erase', id]); },
     },
     runtime: {
@@ -81,21 +83,94 @@ test('a failed repeat handoff leaves the new download in Firefox', async () => {
       onInstalled: ignoreListener,
       onStartup: ignoreListener,
       onMessage: ignoreListener,
-      sendNativeMessage: async () => {
-        if (++attempts === 1) return { accepted: true };
-        throw new Error('DasIDM is unavailable');
+      sendNativeMessage: async (_, msg) => {
+        calls.push(msg.url);
+        const reply = replies.shift();
+        if (reply instanceof Error) throw reply;
+        return { accepted: await reply };
       },
     },
     contextMenus: { onClicked: ignoreListener },
   };
   const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
   runInNewContext(source, { browser, DasRules: R, navigator: { userAgent: 'Firefox' }, setTimeout, clearTimeout });
-  const item = { url: 'https://example.org/setup.exe', state: 'in_progress' };
-  await onCreated({ ...item, id: 1 });
-  await onCreated({ ...item, id: 2 });
+  const url = 'https://example.org/setup.exe';
+  return {
+    actions, calls,
+    item: (id, extra) => onCreated({ url, id, state: 'in_progress', totalBytes: -1, ...extra }),
+    response: (requestId, extra) => headers({
+      url, requestId, method: 'GET', statusCode: 200,
+      responseHeaders: [
+        { name: 'Content-Type', value: 'application/octet-stream' },
+        { name: 'Content-Length', value: '1048576' },
+      ], ...extra,
+    }),
+  };
+}
 
-  assert.deepEqual(actions, [
-    ['pause', 1], ['cancel', 1], ['erase', 1],
-    ['pause', 2], ['resume', 2],
-  ]);
+test('downloads-only retry never pauses, cancels or erases a refused item', async () => {
+  const f = fixture([true, new Error('offline')]);
+  await f.item(1);
+  await f.item(2);
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.actions, [['cancel', 1], ['erase', 1]]);
+});
+
+test('decline or native failure leaves exactly one save with Firefox, even on a retry', async () => {
+  for (const refusal of [false, new Error('offline')]) {
+    const f = fixture([true, refusal, true]);
+    assert.equal((await f.response('first')).cancel, true);
+    assert.equal((await f.response('retry')).cancel, undefined);
+    await f.item(1);
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(f.actions, []);
+    assert.equal((await f.response('next')).cancel, true);
+  }
+});
+
+test('two simultaneous refusals of the same URL are consumed once each', async () => {
+  const f = fixture([false, false, true]);
+  await Promise.all([f.response('a'), f.response('b')]);
+  await Promise.all([f.item(1), f.item(2)]);
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.actions, []);
+  await f.item(3);
+  assert.deepEqual(f.actions, [['cancel', 3], ['erase', 3]]);
+});
+
+test('out-of-order acceptance cannot cancel the refused sibling', async () => {
+  let finish;
+  const f = fixture([new Promise(resolve => { finish = resolve; }), false]);
+  const first = f.response('a');
+  assert.equal((await f.response('b')).cancel, undefined);
+  await f.item(22);
+  finish(true);
+  assert.equal((await first).cancel, true);
+  assert.deepEqual(f.actions, []);
+  assert.equal(f.calls.length, 2);
+});
+
+test('a known small file stays in Firefox when totalBytes becomes unknown', async () => {
+  const f = fixture([true], { minMb: 2 });
+  await f.response('small');
+  await f.item(1);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.actions, []);
+  await f.item(2, { totalBytes: 2 * 1024 * 1024 });
+  assert.equal(f.calls.length, 1);
+});
+
+test('Firefox saves are isolated between private and normal windows and containers', async () => {
+  const f = fixture([false, true, true], { privateToo: true });
+  await f.response('a', { cookieStoreId: 'a' });
+  await f.item(1, { incognito: true });
+  await f.item(2, { cookieStoreId: 'b' });
+  await f.item(3, { cookieStoreId: 'a' });
+  assert.deepEqual(f.actions, [['cancel', 1], ['erase', 1], ['cancel', 2], ['erase', 2]]);
+});
+
+test('late native acceptance leaves a completed Firefox download alone', async () => {
+  const f = fixture([true], {}, 'complete');
+  await f.item(4);
+  assert.deepEqual(f.actions, []);
 });

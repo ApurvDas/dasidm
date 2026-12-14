@@ -4,7 +4,7 @@
 //  1. A page or frame load whose response is a file (Content-Disposition: attachment, or a type
 //     Firefox can't show) is handed over and cancelled before Firefox starts saving it.
 //  2. Downloads the first step can't see (download links, script downloads) are caught when
-//     Firefox creates them: paused, handed over, then cancelled and erased once DasIDM has them.
+//     Firefox creates them. Leave the transfer running until DasIDM accepts that exact item.
 // DasIDM.exe is the native messaging host (dev.dasidm.host); each message starts it briefly.
 /* global DasRules */
 const HOST = 'dev.dasidm.host';
@@ -24,8 +24,32 @@ const status = { connected: null, version: null, error: null, last: null };
 const sent = new Map();
 /** Links Alt+clicked a moment ago: Firefox keeps those. */
 const bypass = new Map();
-/** Files a form sent (POST): DasIDM can only fetch a link again, so Firefox keeps those. */
-const posted = new Map();
+// Firefox's DownloadItem has no webRequest requestId. Keep one decision per response,
+// never a "taken" flag per URL. Only a Firefox-bound file creates a record. A match
+// can only leave a transfer alone, never cancel it or suppress a new header handoff.
+const browserSaves = new Map();
+function keepInFirefox(d, req, reason) {
+  browserSaves.set(d.requestId, {
+    original: req.original || d.url, url: d.url, private: !!d.incognito,
+    store: d.cookieStoreId, reason, expires: Date.now() + 30000,
+  });
+  if (browserSaves.size > 512) browserSaves.delete(browserSaves.keys().next().value);
+}
+
+function takeBrowserSave(item) {
+  const now = Date.now();
+  for (const [id, save] of browserSaves) {
+    if (save.expires <= now) {
+      browserSaves.delete(id);
+      continue;
+    }
+    if (save.private !== !!item.incognito) continue;
+    if (save.store && item.cookieStoreId && save.store !== item.cookieStoreId) continue;
+    if (item.finalUrl ? item.finalUrl !== save.url : item.url !== save.url && item.url !== save.original) continue;
+    browserSaves.delete(id);
+    return save;
+  }
+}
 /** File names a page gave its links (<a download="name">), by link, for a few seconds. */
 const named = new Map();
 
@@ -121,6 +145,7 @@ async function handOff(d) {
 browser.webRequest.onSendHeaders.addListener(
   (d) => {
     sent.set(d.requestId, {
+      original: sent.get(d.requestId)?.original || d.url,
       referrer: R.header(d.requestHeaders, 'referer'),
       cookie: R.header(d.requestHeaders, 'cookie'),
     });
@@ -135,27 +160,28 @@ browser.webRequest.onHeadersReceived.addListener(
   async (d) => {
     await ready;
     const req = sent.get(d.requestId) || {};
+    // Redirects reuse the request id. Keep only the original URL across hops.
+    if (d.statusCode >= 300 && d.statusCode < 400 && R.header(d.responseHeaders, 'location')) {
+      sent.set(d.requestId, { original: req.original || d.url });
+      return {};
+    }
     sent.delete(d.requestId);
     const disposition = R.header(d.responseHeaders, 'content-disposition');
     const size = Number(R.header(d.responseHeaders, 'content-length')) || 0;
-    const verdict = R.shouldGrab(
-      {
-        url: d.url,
-        method: d.method,
-        status: d.statusCode,
-        contentType: R.header(d.responseHeaders, 'content-type'),
-        disposition,
-        size,
-        incognito: d.incognito,
-        bypassed: fresh(bypass, d.url, 15000),
-      },
-      settings,
-    );
-    if (d.method && d.method !== 'GET') {
-      posted.set(d.url, Date.now());
-      if (posted.size > 100) posted.delete(posted.keys().next().value);
+    const response = {
+      url: d.url, status: d.statusCode, disposition,
+      contentType: R.header(d.responseHeaders, 'content-type'),
+    };
+    const verdict = R.shouldGrab({
+      ...response, method: d.method, size, incognito: d.incognito,
+      bypassed: fresh(bypass, d.url, 15000) || fresh(bypass, req.original, 15000),
+    }, settings);
+    if (!verdict.grab) {
+      // Firefox frequently reports totalBytes=-1 on creation even with a known
+      // Content-Length. Preserve the response decision, including POST and size.
+      if (R.shouldGrab(response, defaults).grab) keepInFirefox(d, req, verdict.reason);
+      return {};
     }
-    if (!verdict.grab) return {};
     const ok = await handOff({
       url: d.url,
       fileName: R.filenameFromDisposition(disposition) || givenName(d.url) || R.filenameFromUrl(d.url),
@@ -163,7 +189,10 @@ browser.webRequest.onHeadersReceived.addListener(
       referrer: req.referrer || d.originUrl,
       cookie: req.cookie || (await cookieHeader(d.url, d.incognito)),
     });
-    if (!ok) return {};
+    if (!ok) {
+      keepInFirefox(d, req); // handOff already recorded the failure in Recent.
+      return {};
+    }
     // A tab opened only for this download (target=_blank) would stay empty: close it.
     if (d.type === 'main_frame' && d.tabId >= 0) {
       setTimeout(async () => {
@@ -186,8 +215,9 @@ browser.downloads.onCreated.addListener(async (item) => {
   await ready;
   const url = item.finalUrl || item.url;
   if (item.byExtensionId === browser.runtime.id) return;
-  if (fresh(posted, item.url, 30000) || fresh(posted, url, 30000)) {
-    note(R.filenameFromUrl(url) || url, 'firefox', 'sent by a form: DasIDM can only fetch links');
+  const save = takeBrowserSave(item);
+  if (save) {
+    if (save.reason) note(R.filenameFromUrl(url) || url, 'firefox', save.reason);
     return;
   }
   const verdict = R.shouldGrab(
@@ -207,34 +237,27 @@ browser.downloads.onCreated.addListener(async (item) => {
     note(fileName || url, 'firefox', verdict.reason);
     return;
   }
-  if (item.state !== 'in_progress') return;
-  let paused = false;
-  let ok = false;
+  if (item.state !== 'in_progress' || item.paused) return;
+  // Pausing an unresumable download can interrupt it permanently in Firefox.
+  // Keep the original live until the receiver explicitly accepts this item.
+  const ok = await handOff({
+    url,
+    fileName,
+    size: item.totalBytes,
+    referrer: item.referrer,
+    cookie: await cookieHeader(url, item.incognito),
+  });
+  if (!ok) return;
   try {
-    await browser.downloads.pause(item.id);
-    paused = true;
+    const [current] = await browser.downloads.search({ id: item.id });
+    if (!current || current.state !== 'in_progress' || current.paused) return;
+    await browser.downloads.cancel(item.id);
+    const [end] = await browser.downloads.search({ id: item.id });
+    if (end?.state === 'interrupted') await browser.downloads.erase({ id: item.id });
   } catch {
-    /* some downloads can't pause; it is cancelled below if DasIDM takes it */
-  }
-  try {
-    ok = await handOff({
-      url,
-      fileName,
-      size: item.totalBytes,
-      referrer: item.referrer,
-      cookie: await cookieHeader(url, item.incognito),
-    });
-  } finally {
-    // Whatever went wrong, Firefox's download never stays paused: DasIDM has it, or Firefox does.
-    if (ok) await drop(item.id);
-    else if (paused) await browser.downloads.resume(item.id).catch(() => {});
+    // Already finished or removed. Never erase an unconfirmed cancellation.
   }
 });
-
-async function drop(id) {
-  await browser.downloads.cancel(id).catch(() => {});
-  await browser.downloads.erase({ id }).catch(() => {});
-}
 
 // Right-click a link: Download with DasIDM (even for a type Firefox would show). Made again
 // when Firefox starts as well as on install, so the item is there after a restart.

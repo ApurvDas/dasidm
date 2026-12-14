@@ -1,55 +1,47 @@
 @font-face {
-  font-family: 'Martian Mono';
-  src: url('./assets/fonts/MartianMono.woff2') format('woff2');
+  font-family: 'JetBrains Mono';
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
   font-weight: 100 800;
-  font-stretch: 75% 112.5%;
-  font-display: block;
-}
-
-/* Condensed gothic for the board's big numerals and headings (OFL, self-hosted). */
-@font-face {
-  font-family: 'Barlow Condensed';
-  src: url('./assets/fonts/BarlowCondensed-600.woff2') format('woff2');
-  font-weight: 600;
-  font-display: block;
-}
-@font-face {
-  font-family: 'Barlow Condensed';
-  src: url('./assets/fonts/BarlowCondensed-700.woff2') format('woff2');
-  font-weight: 700;
-  font-display: block;
+  font-display: swap;
 }
 
 :root {
-  /* Charcoal palette. Mixed mode uses this for transfers and dialogs. */
-  --ink: #1b1c19;
-  --slate: #282924;
-  --steel: #84857d;
-  --fog: #c1c1b8;
-  --ivory: #f6f5ed;
-  --alert: #ff692e;
-  --alert-ink: #161612;
-  --ok: #8edab5;
-  --bad: #ff9583;
-  --line: #41423c;
-  --line-strong: #62635b;
-  --panel: #20211e;
-  --paper: #252621;
-  --concrete: #191a18;
-  --accent-text: #ff814d;
-  --track: #494a43;
-  --field: #171815;
-  --outline: #797a70;
-  --error-bg: #48251e;
-  --error-text: #ffb8a6;
-  --hover: #32332e;
-  --selected: #393a34;
-  --selected-line: inset 4px 0 var(--alert);
-
-  --mono: 'Martian Mono', ui-monospace, monospace;
-  --gothic: 'Barlow Condensed', 'Segoe UI Variable Display', sans-serif;
-  --ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --title-height: 56px;
+  --cp-green: #00ff00;
+  --cp-cyan: #00ffff;
+  --cp-magenta: #ff00ff;
+  --cp-black: #0d0d0d;
+  --cp-yellow: #ffd700;
+  --cp-red: #ff0000;
+  --ink: var(--cp-black);
+  --slate: #242824;
+  --steel: #96a393;
+  --fog: #b9c9b3;
+  --ivory: #e5e7e4;
+  --alert: var(--cp-green);
+  --alert-ink: #001500;
+  --ok: var(--cp-green);
+  --bad: #ff7979;
+  --cyan: var(--cp-cyan);
+  --magenta: var(--cp-magenta);
+  --yellow: var(--cp-yellow);
+  --line: #2c362c;
+  --line-strong: #486048;
+  --panel: #141714;
+  --paper: var(--cp-black);
+  --concrete: #1a1d1a;
+  --accent-text: var(--cp-green);
+  --track: #343934;
+  --field: #0c0e0c;
+  --outline: #668461;
+  --error-bg: #37171a;
+  --error-text: #ffb8b8;
+  --hover: #202c20;
+  --selected: #0c2929;
+  --selected-line: inset 2px 0 var(--cyan);
+  --mono: 'JetBrains Mono', Consolas, monospace;
+  --gothic: var(--mono);
+  --ui: var(--mono);
+  --title-height: 36px;
   --radius: 0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -81,38 +73,57 @@ body {
   cursor: default;
 }
 
-/* In mixed mode only the title, history and inspector use concrete surfaces. */
+/* Mixed retains dark instruments above the light queue and file details. */
 :root[data-theme="light"],
 :root[data-theme="mixed"] .surface {
   color-scheme: light;
-  --paper: #f2f1eb;
-  --concrete: #e3e2da;
-  --panel: #ebebe4;
-  --ivory: var(--ink);
-  --fog: #55564e;
-  --line: #cacac1;
-  --line-strong: #94958b;
-  --hover: #dbdbd2;
-  --selected: #ffdfcc;
+  --ink: #f8fcf9;
+  --paper: #f7faf7;
+  --concrete: #e6eee8;
+  --panel: #f1f6f1;
+  --ivory: #101910;
+  --steel: #49584c;
+  --fog: #415045;
+  --line: #c1d0c3;
+  --line-strong: #788e7c;
+  --hover: #dbe9dc;
+  --selected: #c9efef;
   --bad: #a42514;
-  --ok: #166445;
-  --accent-text: #b53200;
-  --track: #d5d4ca;
-  --field: #faf9f4;
-  --outline: var(--ink);
+  --ok: #006426;
+  --cyan: #00666d;
+  --magenta: #921488;
+  --yellow: #755400;
+  --accent-text: #006225;
+  --selected-line: inset 3px 0 var(--cyan);
+  --track: #cbd7cd;
+  --field: #fff;
+  --outline: #627864;
   --error-bg: #ffe3e3;
   --error-text: #8a1c1c;
   color: var(--ivory);
 }
-.surface {
-  background: var(--paper);
+.surface { background: var(--paper); }
+
+body::after {
+  content: '';
+  position: fixed;
+  inset: var(--title-height) 0 0;
+  pointer-events: none;
+  z-index: 40;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgb(0 255 0 / 0.026) 2px 4px);
 }
-.surface .btn:not(.ghost) {
-  border-color: var(--outline);
+:root[data-theme="light"] body::after { display: none; }
+h1, h2 {
+  color: var(--accent-text);
+  text-transform: uppercase;
+  text-shadow: 0 0 24px color-mix(in srgb, var(--accent-text) 25%, transparent);
 }
-.surface .btn:focus-visible, .surface .field:focus {
-  outline: 2px solid var(--ivory);
-  outline-offset: 1px;
+@media (prefers-reduced-motion: no-preference) {
+  .glitch:hover { animation: glitch 0.3s steps(2) 2; }
+  @keyframes glitch {
+    0%,100% { text-shadow: -2px 0 var(--magenta), 2px 0 var(--cyan); }
+    50% { text-shadow: 2px 0 var(--magenta), -2px 0 var(--cyan); }
+  }
 }
 
 button,
@@ -134,13 +145,13 @@ select {
 }
 
 ::selection {
-  background: rgb(255 105 46 / 0.35);
+  background: color-mix(in srgb, var(--cyan) 23%, transparent);
   color: var(--ivory);
 }
 
-:focus-visible {
-  outline: 2px solid var(--alert);
-  outline-offset: 1px;
+:focus-visible, .field:focus-visible {
+  outline: 2px solid var(--cyan) !important;
+  outline-offset: 3px;
   border-radius: var(--radius);
 }
 
@@ -181,9 +192,10 @@ select {
   align-items: center;
   gap: 8px;
   border-radius: var(--radius);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--outline);
   background: rgb(255 255 255 / 0.04);
   font-weight: 650;
+  font-size: 12px;
   white-space: nowrap;
   transition: background 120ms var(--ease), border-color 120ms var(--ease);
 }
@@ -201,9 +213,10 @@ select {
   background: var(--alert);
   border-color: var(--alert);
   color: var(--alert-ink);
+  box-shadow: 0 0 15px rgb(0 255 0 / 0.15);
 }
 .btn.primary:hover {
-  background: #ff8958;
+  background: #74ff74;
 }
 .btn.danger {
   color: var(--bad);
@@ -222,12 +235,12 @@ select {
   width: 100%;
   padding: 0 10px;
   border-radius: var(--radius);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--outline);
   background: var(--field);
   outline: none;
 }
 .field:focus {
-  border-color: var(--alert);
+  border-color: var(--cyan);
 }
 /* Selects in the board's own chrome, not the WebView default. */
 select.field {
@@ -255,5 +268,6 @@ select.field option {
   *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

@@ -3,15 +3,17 @@
   // (include or skip, live) and its pieces.
   import { api } from '../lib/api';
   import { app, run, toast } from '../lib/state.svelte';
+  import { actionsFor } from '../lib/actions';
   import { arrive } from '../lib/motion';
   import { bytes, doneAt, duration, percent, speed } from '../lib/format';
   import Icon from '../lib/Icon.svelte';
   import FileTree from './FileTree.svelte';
   import PieceMap from './PieceMap.svelte';
   import type { TorrentFile, TrackerState, TrackerView } from '../lib/types';
+  import { watchFiles } from '../lib/torrentFiles';
 
-  const item = $derived(app.selected ? app.items[app.selected] : null);
-  const p = $derived(item ? app.progress[item.id] : undefined);
+  const item = $derived(app.selected ? app.items.get(app.selected) : null);
+  const p = $derived(item ? app.progress.get(item.id) : undefined);
   const live = $derived(p?.torrent);
   const size = $derived(p?.size ?? item?.size ?? 0);
   const loaded = $derived(p?.downloaded ?? item?.downloaded ?? 0);
@@ -19,21 +21,34 @@
   let tab = $state<'trackers' | 'files' | 'pieces'>(app.torrentTab);
 
   // ---- trackers (polled while this view is open) ----
-  let trackers = $state<TrackerView[]>([]);
+  let trackers = $state.raw<TrackerView[]>([]);
   let now = $state(Date.now());
   $effect(() => {
     const id = item?.id;
     if (!id) return;
     let alive = true;
-    const load = () => api.trackers(id).then((t) => alive && (trackers = t)).catch(() => {});
-    load();
-    const t = setInterval(() => {
+    let pending = false;
+    const load = async () => {
+      if (pending || document.hidden) return;
       now = Date.now();
-      if (tab === 'trackers') load();
-    }, 1000);
+      pending = true;
+      try {
+        const result = await api.trackers(id);
+        if (alive) trackers = result;
+      } catch {
+        // Keep the last counts until the next refresh.
+      } finally {
+        pending = false;
+      }
+    };
+    // Load counts for the tab label, then poll only while viewing the list.
+    void load();
+    const t = tab === 'trackers' ? setInterval(load, 1000) : undefined;
+    document.addEventListener('visibilitychange', load);
     return () => {
       alive = false;
       clearInterval(t);
+      document.removeEventListener('visibilitychange', load);
     };
   });
   let adding = $state('');
@@ -102,27 +117,17 @@
   }
 
   // ---- files ----
-  let files = $state<TorrentFile[]>([]);
+  let files = $state.raw<TorrentFile[]>([]);
   let chosen = $state<Set<number>>(new Set());
   let saved = $state<Set<number>>(new Set());
   $effect(() => {
     const id = item?.id;
     if (!id || tab !== 'files') return;
-    let alive = true;
-    const load = (first: boolean) =>
-      api.torrentFiles(id).then((r) => {
-        if (!alive) return;
-        files = r.files;
-        const c = new Set(r.chosen ?? r.files.map((f) => f.index));
-        saved = c;
-        if (first) chosen = c;
-      });
-    load(true);
-    const t = setInterval(() => load(false), 2000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
+    return watchFiles(id, 2000, (snapshot, selected, first) => {
+      files = snapshot;
+      saved = selected;
+      if (first) chosen = selected;
+    });
   });
   const dirty = $derived(chosen.size !== saved.size || [...chosen].some((i) => !saved.has(i)));
   async function saveFiles() {
@@ -141,18 +146,39 @@
 
 <section class="tview" use:arrive={{ y: 8 }} aria-label="Torrent {item?.fileName ?? ''}">
   <header>
+    <button class="btn ghost back" onclick={close}><Icon name="left" />Back to list <kbd>Esc</kbd></button>
     <div class="title">
-      <h2>Torrent</h2>
+      <h2 class="glitch">Torrent</h2>
       <span class="file" title={item?.fileName}>{item?.fileName ?? ''}</span>
+      {#if item}
+        {@const quick = actionsFor(item)[0][0]}
+        <button class="btn" onclick={() => quick.run()}>{quick.label}</button>
+        <button class="btn" onclick={() => run(api.openFolder(item.id))}>Show in folder</button>
+      {/if}
     </div>
-    <div class="fig"><span class="cap">Peers · seeds</span><span class="big">{live?.peers ?? 0}<small> · {live?.seeds ?? 0}</small></span></div>
-    <div class="fig"><span class="cap">Down</span><span class="big">{speed(p?.speed).replace('/s', '')}<small>/s</small></span></div>
-    <div class="fig"><span class="cap">Up</span><span class="big">{speed(live?.upSpeed).replace('/s', '')}<small>/s</small></span></div>
-    <div class="fig"><span class="cap">Ratio</span><span class="big">{(item?.torrent?.ratio ?? 0).toFixed(2)}</span></div>
-    <div class="fig"><span class="cap">Done at</span><span class="big">{item?.status === 'downloading' ? doneAt(p?.eta) : '--:--'}</span></div>
-    <button class="btn ghost" onclick={close}><Icon name="close" />Back to list<kbd>Esc</kbd></button>
+    <div class="stats">
+      <strong>{percent(loaded, size) ?? 0}%</strong>
+      <span>{bytes(loaded)} of {bytes(size)}</span>
+      <strong>↓ {speed(p?.speed)}</strong>
+      <b>↑ {speed(live?.upSpeed)}</b>
+      <span>{live?.peers ?? 0} peers / {live?.seeds ?? 0} seeds</span>
+      <span>Ratio {(item?.torrent?.ratio ?? 0).toFixed(2)}</span>
+      <span>Finish {item?.status === 'downloading' ? doneAt(p?.eta) : '--:--'}</span>
+    </div>
   </header>
-
+  {#if tab !== 'pieces'}
+    {#if live?.pieces.length}
+      <div class="matrix" role="img" aria-label="Verified share of {live.pieces.length} torrent ranges">
+        {#each live.pieces as f, index (index)}
+          <i class:full={f >= 1} class:partial={f > 0 && f < 1} title="Range {index + 1} · {Math.round(f * 100)}% verified"></i>
+        {/each}
+      </div>
+      <div class="key cap"><i class="full"></i>Verified <i class="partial"></i>Partial <i></i>Missing</div>
+    {:else}
+      <div class="key cap">Live piece map unavailable · {bytes(loaded)} on disk</div>
+    {/if}
+  {/if}
+  <div class="tabbar">
   <div class="tabs" role="tablist" aria-label="Torrent details">
     <button role="tab" aria-selected={tab === 'trackers'} class:on={tab === 'trackers'} onclick={() => (tab = 'trackers')}>
       Trackers <span class="n">{working}/{trackers.length}</span>
@@ -165,8 +191,18 @@
     </button>
   </div>
 
+    {#if tab === 'trackers'}
+      <div class="btns">
+        <button class="btn" onclick={findMorePeers} disabled={finding || !!item?.torrent?.private} title={item?.torrent?.private ? 'Private torrents use only their own trackers' : 'Adds the public tracker list from github.com/ngosang/trackerslist'}
+          ><Icon name="search" />{finding ? 'Finding…' : 'Find more peers'}</button
+        >
+        <button class="btn" onclick={reannounce}><Icon name="restart" />Ask all now</button>
+        <button class="btn ghost" disabled={!trackers.length} onclick={copyAll}><Icon name="copy" />Copy all</button>
+      </div>
+    {/if}
+  </div>
   {#if tab === 'trackers'}
-    <div class="cols cap trk" role="row">
+    <div class="cols cap trk">
       <span>Status</span><span>Tracker</span><span class="r">Tier</span><span class="r">Seeds</span><span class="r">Peers</span><span class="r">Got</span><span>Next</span><span></span>
     </div>
     <div class="rows" role="list">
@@ -186,7 +222,7 @@
           {#if editing === t.url}
             <!-- svelte-ignore a11y_autofocus -->
             <input
-              class="field edit"
+              class="field edit" aria-label="Edit tracker address"
               bind:value={editValue}
               autofocus
               spellcheck="false"
@@ -223,18 +259,13 @@
       {/each}
     </div>
     <div class="addbar">
-      <textarea class="field" bind:value={adding} rows="2" spellcheck="false" placeholder="Add trackers: one or more addresses, one per line"></textarea>
+      <textarea aria-label="Add tracker addresses" class="field" bind:value={adding} rows="1" spellcheck="false" placeholder="Add trackers: one or more addresses, one per line"></textarea>
       <div class="btns">
         <button class="btn primary" disabled={!adding.trim()} onclick={addTrackers}><Icon name="plus" />Add</button>
-        <button class="btn" onclick={findMorePeers} disabled={finding || !!item?.torrent?.private} title={item?.torrent?.private ? 'Private torrents use only their own trackers' : 'Adds the public tracker list from github.com/ngosang/trackerslist'}
-          ><Icon name="search" />{finding ? 'Finding…' : 'Find more peers'}</button
-        >
-        <button class="btn" onclick={reannounce}><Icon name="restart" />Ask all now</button>
-        <button class="btn ghost" disabled={!trackers.length} onclick={copyAll}><Icon name="copy" />Copy all</button>
       </div>
     </div>
   {:else if tab === 'files'}
-    <div class="cols cap fl" role="row"><span>Folders and files · {bytes(files.filter((f) => chosen.has(f.index)).reduce((a, f) => a + f.size, 0))} chosen</span><span class="r">On disk</span><span class="r">Size</span></div>
+    <div class="cols cap fl"><span>Folders and files · {bytes(files.filter((f) => chosen.has(f.index)).reduce((a, f) => a + f.size, 0))} chosen</span><span class="r">On disk</span><span class="r">Size</span></div>
     <div class="rows">
       <FileTree {files} root={item?.fileName} bind:chosen editable progress showRoot />
     </div>
@@ -271,53 +302,22 @@
     min-height: 0;
     container-type: inline-size;
   }
-  header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(6, auto);
-    gap: 24px;
-    align-items: end;
-    padding-bottom: 12px;
-  }
-  .title {
-    min-width: 0;
-  }
-  h2 {
-    font-family: var(--gothic);
-    font-weight: 700;
-    font-size: 34px;
-    line-height: 1;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-  }
-  .file {
-    display: block;
-    margin-top: 4px;
-    font-family: var(--mono);
-    font-stretch: 75%;
-    font-size: 13px;
-    color: var(--fog);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .fig {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-  }
-  .big {
-    font-family: var(--gothic);
-    font-weight: 600;
-    font-size: 30px;
-    line-height: 0.9;
-    white-space: nowrap;
-  }
-  .big small {
-    font-size: 14px;
-    color: var(--fog);
-    margin-left: 2px;
-  }
+  .title, .stats, .tabbar, .key { display: flex; align-items: center; gap: 14px; }
+  .back { padding-left: 0; color: var(--fog); }
+  h2 { font-size: 13px; border: 1px solid; padding: 3px 7px; }
+  .file { flex: 1; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats { color: var(--fog); padding: 9px 0 11px; font-size: 12px; flex-wrap: wrap; row-gap: 3px; }
+  .stats strong { color: var(--ok); }
+  .stats b { color: var(--magenta); }
+  .matrix { display: grid; grid-template-columns: repeat(24, 1fr); grid-auto-rows: 1fr; gap: 2px;
+    height: clamp(52px, 11vh, 120px); padding: 6px; background: var(--field); border: 1px solid var(--line-strong); }
+  i { background: var(--track); }
+  i.full { background: var(--ok); }
+  i.partial { background: var(--cyan); }
+  .key { padding: 6px 0; gap: 7px; font-size: 10px; }
+  .key i { width: 9px; height: 9px; }
+  .tabbar { justify-content: space-between; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
+  .btns .btn { font-size: 11px; padding: 0 8px; }
   kbd {
     font-family: var(--mono);
     font-stretch: 75%;
@@ -325,12 +325,12 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.55;
+    opacity: 1;
   }
   .tabs {
     display: flex;
     gap: 2px;
-    padding-bottom: 10px;
+    padding-bottom: 0;
   }
   .tabs button {
     height: 30px;
@@ -347,7 +347,8 @@
     background: var(--hover);
   }
   .tabs button.on {
-    color: var(--ivory);
+    color: var(--cyan);
+    box-shadow: inset 0 -2px var(--cyan);
     background: var(--selected);
   }
   .n {
@@ -373,7 +374,8 @@
     padding: 0 12px 0 6px;
   }
   .cols {
-    height: 26px;
+    height: 32px;
+    background: var(--concrete);
     border-bottom: 1px solid var(--line-strong);
   }
   .r {
@@ -385,7 +387,7 @@
     overflow: hidden auto;
   }
   .row {
-    min-height: 40px;
+    min-height: clamp(42px, 6.2vh, 66px);
     border-bottom: 1px solid var(--line);
     font-family: var(--mono);
     font-stretch: 75%;
@@ -563,14 +565,9 @@
     max-width: 75ch;
   }
   @container (max-width: 880px) {
-    header {
-      grid-template-columns: minmax(0, 1fr) repeat(4, auto);
-      gap: 12px;
-    }
-    header .fig:nth-of-type(4),
-    header .fig:nth-of-type(5) {
-      display: none;
-    }
+    .tabs button { font-size: 11px; gap: 3px; padding: 0 6px; }
+    .stats { gap: 9px; font-size: 11px; }
+    .btns .btn { gap: 4px; padding: 0 5px; }
     .trk {
       grid-template-columns: 104px minmax(0, 1fr) 48px 48px 64px;
     }
@@ -578,17 +575,6 @@
     .trk > :nth-child(6),
     .trk > :nth-child(7) {
       display: none;
-    }
-  }
-  @container (max-width: 690px) {
-    header .fig:last-of-type, header kbd {
-      display: none;
-    }
-    header {
-      grid-template-columns: minmax(0, 1fr) repeat(3, auto);
-    }
-    h2, .big {
-      font-size: 26px;
     }
   }
 </style>

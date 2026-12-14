@@ -6,7 +6,7 @@
   import { app, run, toast } from '../lib/state.svelte';
 
   const ask = $derived(app.ask);
-  const items = $derived((ask?.ids ?? []).map((id) => app.items[id]).filter(Boolean));
+  const items = $derived((ask?.ids ?? []).map((id) => app.items.get(id)).filter(item => item !== undefined));
   const one = $derived(items.length === 1 ? items[0] : null);
   const allDone = $derived(items.every((i) => i.status === 'done'));
   const size = $derived(items.reduce((a, i) => a + (i.status === 'done' ? (i.size ?? 0) : i.downloaded), 0));
@@ -168,6 +168,6 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.55;
+    opacity: 1;
   }
 </style>

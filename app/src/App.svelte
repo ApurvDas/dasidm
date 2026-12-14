@@ -3,6 +3,8 @@
   import { listenForClicks } from './lib/sounds.svelte';
   import Startup from './components/Startup.svelte';
   import TitleBar from './components/TitleBar.svelte';
+  import Rail from './components/Rail.svelte';
+  import Dock from './components/Dock.svelte';
   import Board from './components/Board.svelte';
   import Hall from './components/Hall.svelte';
   import Pass from './components/Pass.svelte';
@@ -49,7 +51,7 @@
       if (!inTauri) {
         const q = new URLSearchParams(location.search);
         const id = q.get('select');
-        if (id && app.items[id]) select(id);
+        if (id && app.items.get(id)) select(id);
         if (q.has('parts')) app.partsOpen = true;
         if (q.has('add')) app.adding = q.get('add') || true;
         // ?convert previews the convert sheet with a sample album.
@@ -86,7 +88,7 @@
   const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
   function onPaste(e: ClipboardEvent) {
-    if (typing(e.target) || app.adding) return;
+    if (typing(e.target) || app.adding || app.convert || app.ask || app.welcome) return;
     const text = e.clipboardData?.getData('text')?.trim() ?? '';
     if (/^https?:\/\/\S+$/i.test(text) || /^magnet:\?/i.test(text)) {
       e.preventDefault();
@@ -105,20 +107,28 @@
     }
     if (app.adding || app.convert || app.ask || app.menu || app.welcome || typing(e.target)) return;
     const id = app.selected;
-    const item = id ? app.items[id] : null;
+    const item = id ? app.items.get(id) : null;
     if (e.ctrlKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
+      flushSync(() => {
+        app.panel = 'pass';
+        app.partsOpen = false;
+      });
       hall?.focusSearch();
     } else if (e.ctrlKey && e.key.toLowerCase() === 'n') {
       e.preventDefault();
       app.adding = true;
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      hall?.move(e.key === 'ArrowDown' ? 1 : -1);
     } else if (e.key === 'Escape') {
       app.partsOpen = false;
       app.panel = 'pass';
-    } else if (e.key.toLowerCase() === 'p' && !e.ctrlKey && item) {
+    } else if (app.panel !== 'pass' || (e.target instanceof HTMLButtonElement && [' ', 'Enter'].includes(e.key))) {
+      return;
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (app.partsOpen) return;
+      hall?.move(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key.toLowerCase() === 'p' && !e.ctrlKey && item &&
+               (app.partsOpen || item.kind === 'torrent' || (item.kind === 'http' && item.status === 'downloading'))) {
       app.partsOpen = !app.partsOpen;
     } else if (!item) {
       return;
@@ -146,25 +156,30 @@
   <Startup {ready} dismiss={dismissStartup} />
 {/if}
 
-<div class="shell" class:ready inert={launching}>
+<div class="shell" class:ready inert={!!(launching || app.adding || app.convert || app.ask || app.welcome)}>
   <TitleBar />
   <main>
-    <div class="left" class:covered={app.partsOpen && app.selected}>
-      <Board />
-      <Hall bind:this={hall} />
-      {#if app.partsOpen && app.selected}
-        {#if app.items[app.selected]?.kind === 'torrent'}
-          <TorrentView />
-        {:else}
-          <PartsView />
-        {/if}
+    <Rail />
+    <div class="workspace">
+      <div class="queue" inert={app.partsOpen || app.panel !== 'pass'}>
+        <Board />
+        <Hall bind:this={hall} />
+        <Dock />
+      </div>
+      {#if app.panel === 'settings' && app.settings}
+        <SettingsPanel />
+      {:else if app.partsOpen && app.selected}
+        {#key app.selected}
+          {#if app.items.get(app.selected)?.kind === 'torrent'}
+            <TorrentView />
+          {:else}
+            <PartsView />
+          {/if}
+        {/key}
+      {:else if app.panel === 'details' && app.selected}
+        <Pass />
       {/if}
     </div>
-    {#if app.panel === 'settings' && app.settings}
-      <SettingsPanel />
-    {:else}
-      <Pass />
-    {/if}
   </main>
   <StatusBar />
 </div>
@@ -198,26 +213,15 @@
   }
   main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 360px;
-    gap: 1px;
-    background: var(--ink);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: clamp(160px, 16vw, 212px) minmax(0, 1fr);
     min-height: 0;
   }
-  /* The parts view takes the board's and list's place; they stay mounted but unseen. */
-  .left.covered > :global(:not(.parts, .tview)) {
-    visibility: hidden;
-  }
-  .left {
-    position: relative;
-    min-width: 0;
-    display: grid;
-    grid-template-rows: auto minmax(170px, 1fr);
-    gap: 0;
-    min-height: 0;
-  }
-  @media (max-width: 1100px) {
-    main {
-      grid-template-columns: minmax(0, 1fr) 300px;
-    }
+  .workspace { min-height: 0; min-width: 0; position: relative; }
+  .queue { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .queue[inert] { visibility: hidden; }
+  .workspace > :global(aside) {
+    position: absolute; inset: 0;
+    padding-inline: max(24px, (100% - 820px) / 2);
   }
 </style>

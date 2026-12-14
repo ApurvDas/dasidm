@@ -2,21 +2,23 @@
 
 A free download manager for Windows 10 and 11. Download files over multiple connections, choose individual files from torrents, and send downloads straight from Firefox.
 
-**[Download for Windows x64 · 0.7.2](https://github.com/ApurvDas/dasidm/releases/download/v0.7.2/DasIDM_0.7.2_x64-setup.exe)** · [Latest release and checksums](https://github.com/ApurvDas/dasidm/releases/latest) · [Firefox add-on](https://addons.mozilla.org/firefox/addon/9c9e5ee628b94892b981/) · [Privacy](PRIVACY.md)
+**[Download for Windows x64](https://github.com/ApurvDas/dasidm/releases/latest)** · [Design guide](DESIGN.md) · [Firefox add-on](https://addons.mozilla.org/firefox/addon/9c9e5ee628b94892b981/) · [Privacy](PRIVACY.md)
 
-![DasIDM 0.7.2 in Dark mode with active transfers sorted by finish time, a speed graph, and file details for an Ubuntu download](docs/screenshots/main.png)
+![DasIDM 0.8.0 in Dark mode with active transfers sorted by finish time, a speed graph, and file details for an Ubuntu download](docs/screenshots/main.png)
 
 | Light · Connection progress | Mixed · Torrent file selection |
 | :---: | :---: |
 | [![Eight connections downloading different ranges of the same file in Light mode](docs/screenshots/connections.png)](docs/screenshots/connections.png) | [![Torrent folders and individual files with checkboxes and progress in Mixed mode](docs/screenshots/torrent.png)](docs/screenshots/torrent.png) |
 
-*Screenshots use sample downloads. Select an image to see it at full size.*
+*The screenshots show the 0.8.0 source build with sample downloads. The latest published installer may be an earlier version.*
+
+The current desktop source is **0.8.2**. It fixes the Torrents sidebar highlight and includes 0.8.1's improvements to queue memory use and sorting. See the [fix history and benchmarks](docs/fix-history.md), the [0.8.0 design guide](DESIGN.md) and the [0.7.2 design archive](docs/design/0.7.2/README.md).
 
 ## Get started
 
-1. **Install DasIDM.** Run `DasIDM_0.7.2_x64-setup.exe` from the [release page](https://github.com/ApurvDas/dasidm/releases/tag/v0.7.2). The installer is unsigned and installs for your Windows account. You can compare its SHA-256 hash with `SHA256SUMS.txt` before running it.
+1. **Install DasIDM.** Run the Windows x64 setup executable from the [release page](https://github.com/ApurvDas/dasidm/releases/latest). The installer is unsigned and installs for your Windows account. You can compare its SHA-256 hash with `SHA256SUMS.txt` before running it.
 2. **Add a download.** Copy a file link and press **Ctrl+V** in DasIDM, or click **Add URL**. Check the name and folder, then press **Enter**. By default, DasIDM sorts files into subfolders of **Downloads** by type.
-3. **Choose a theme.** Use the bottom bar to follow your system theme or select **Light**, **Dark**, or **Mixed**. The **Sound** button controls clicks and the startup chime. Click or press **Esc** to skip the [startup screen](docs/screenshots/start.png).
+3. **Choose a theme.** Use the left sidebar to follow your system theme or select **Light**, **Dark**, or **Mixed**. The **Sound** button controls clicks and the startup chime. Click or press **Esc** to skip the [startup screen](docs/screenshots/start.png).
 
 Closing the window keeps downloads running in the system tray by default. Click the DasIDM tray icon to reopen the window. You can change this behavior in **Settings**.
 
@@ -90,6 +92,8 @@ npx tauri build --no-bundle   # just target/release/dasidm.exe
 From the repository root, run
 
 ```powershell
+npm ci --prefix app
+npm test --prefix app          # Playwright and axe using Microsoft Edge
 cargo test --workspace --locked
 cargo test -p librqbit-tracker-comms --lib automatic_tests
 npm ci --prefix extension

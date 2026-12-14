@@ -174,14 +174,15 @@
   .scrim {
     position: fixed;
     inset: var(--title-height) 0 0;
-    background: rgb(0 0 0 / 0.35);
+    background: rgb(0 0 0 / 0.68);
     z-index: 20;
   }
   .sheet {
     position: fixed;
-    top: calc(var(--title-height) + 8px);
-    right: 14px;
-    width: 560px;
+    top: calc(50% + var(--title-height) / 2);
+    left: 50%;
+    translate: -50% -50%;
+    width: min(780px, 94vw);
     max-height: calc(100vh - var(--title-height) - 22px);
     overflow: auto;
     z-index: 21;
@@ -192,7 +193,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    box-shadow: 0 20px 80px rgb(0 0 0 / .65), 0 0 26px rgb(0 255 0 / .08);
     border-top: 3px solid var(--alert);
     animation: drop 220ms var(--ease);
   }
@@ -259,7 +260,7 @@
     border-top: 1px solid var(--line);
   }
   .files li.skip {
-    opacity: 0.6;
+    opacity: 1;
   }
   .fn {
     flex: 1;

@@ -9,12 +9,13 @@
   import PieceMap from './PieceMap.svelte';
   import FileTree from './FileTree.svelte';
   import type { TorrentFile } from '../lib/types';
+  import { watchFiles } from '../lib/torrentFiles';
   import { thumbOf } from '../lib/state.svelte';
   import { PHASE, mediaLine } from '../lib/media';
   import { clock } from '../lib/format';
 
-  const item = $derived(app.selected ? app.items[app.selected] : null);
-  const p = $derived(item ? app.progress[item.id] : undefined);
+  const item = $derived(app.selected ? app.items.get(app.selected) : null);
+  const p = $derived(item ? app.progress.get(item.id) : undefined);
   const size = $derived(p?.size ?? item?.size ?? null);
   const loaded = $derived(p?.downloaded ?? item?.downloaded ?? 0);
   const pc = $derived(percent(loaded, size));
@@ -26,31 +27,25 @@
 
   // What is inside a torrent, filling up file by file. Read while it downloads or seeds (the
   // session runs then anyway); a paused torrent keeps the last list instead of waking it.
-  let contents = $state<{ id: string; files: TorrentFile[]; chosen: Set<number> } | null>(null);
+  let contents = $state.raw<{ id: string; files: TorrentFile[]; chosen: Set<number> } | null>(null);
   const live = $derived(isTorrent && (item?.status === 'downloading' || !!item?.torrent?.seeding));
   $effect(() => {
     const id = item?.id;
     if (!id || !live) return;
-    let alive = true;
-    const load = () =>
-      api
-        .torrentFiles(id)
-        .then((r) => {
-          if (alive && r.files.length) contents = { id, files: r.files, chosen: new Set(r.chosen ?? r.files.map((f) => f.index)) };
-        })
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 1500);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
+    return watchFiles(id, 1500, (files, chosen) => {
+      if (files.length) contents = { id, files, chosen };
+    });
   });
   const fetching = $derived(contents ? contents.files.filter((f) => contents!.chosen.has(f.index)) : []);
   const finished = $derived(fetching.filter((f) => f.done >= f.size).length);
 
   function chooseFiles() {
     app.torrentTab = 'files';
+    openParts();
+  }
+
+  function openParts() {
+    app.panel = 'pass';
     app.partsOpen = true;
   }
 
@@ -60,7 +55,7 @@
 </script>
 
 <aside class="pass-col surface" aria-label="Selected download">
-  <h2>File details</h2>
+  <h2>File details <button class="btn ghost" onclick={() => app.panel = 'pass'}><Icon name="left" />Back to list</button></h2>
   {#if item}
     <article class="pass" class:failed={item.status === 'failed'}>
       {#if item.media}
@@ -179,9 +174,9 @@
             {/if}
           </span>
           {#if isTorrent}
-            <button class="partsbtn" onclick={() => (app.partsOpen = true)}>Open torrent<kbd>P</kbd></button>
+            <button class="partsbtn" onclick={openParts}>Open torrent<kbd>P</kbd></button>
           {:else if item.status === 'downloading' && item.kind !== 'video' && item.kind !== 'convert'}
-            <button class="partsbtn" onclick={() => (app.partsOpen = true)}>Open parts<kbd>P</kbd></button>
+            <button class="partsbtn" onclick={openParts}>Open parts<kbd>P</kbd></button>
           {/if}
         </div>
       </div>
@@ -496,7 +491,7 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.55;
+    opacity: 1;
   }
   .contents {
     flex: none;

@@ -45,11 +45,15 @@ export function clock(secs: number | null | undefined): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
+const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const calendarDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 /** Wall-clock time a download will finish, like a departure time. */
 export function doneAt(etaSecs: number | null | undefined): string {
   if (etaSecs == null) return '--:--';
   const d = new Date(Date.now() + etaSecs * 1000);
-  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const hm = timeOfDay.format(d);
   return etaSecs > 86400 ? `+${Math.floor(etaSecs / 86400)}d ${hm}` : hm;
 }
 
@@ -57,12 +61,11 @@ export function when(ms: number | null | undefined): string {
   if (!ms) return '—';
   const d = new Date(ms);
   const today = new Date();
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (d.toDateString() === today.toDateString()) return `Today ${time}`;
+  if (d.toDateString() === today.toDateString()) return `Today ${timeOfDay.format(d)}`;
   const y = new Date(today);
   y.setDate(today.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  if (d.toDateString() === y.toDateString()) return `Yesterday ${timeOfDay.format(d)}`;
+  return (d.getFullYear() === today.getFullYear() ? monthDay : calendarDate).format(d);
 }
 
 export function host(url: string): string {

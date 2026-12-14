@@ -1,8 +1,7 @@
 <script lang="ts">
   // The whole file as one bar. Loaded bytes are filled; each live part is a framed band
-  // (one connection) with a head where it is writing. A split drops a cut and flashes orange.
+  // (one connection) with a head where it is writing. A split drops a cut and flashes green.
   import { app } from '../lib/state.svelte';
-  import { box, glide, flash, cut } from '../lib/motion';
   import type { Progress } from '../lib/types';
 
   let {
@@ -23,20 +22,20 @@
 <div class="map {tone}" style:height="{height}px" role="img" aria-label="File map: {parts.length} parts downloading at once">
   <div class="loaded"></div>
   {#each holes as [a, b], i (i)}
-    <div class="hole" use:box={{ left: a * 100, width: Math.max(0, (b - a) * 100) }}></div>
+    <div class="hole" style:left="{a * 100}%" style:width="{Math.max(0, (b - a) * 100)}%"></div>
   {/each}
   {#each parts as part (part.start)}
     {@const n = meta?.nums[part.start]}
     {@const isNew = meta?.fresh[part.start] !== undefined}
     {@const w = pct(part.end - part.start)}
-    <div class="band" class:new={isNew} use:box={{ left: pct(part.start), width: w }}>
-      <div class="head" use:glide={{ prop: 'left', value: ((part.pos - part.start) / Math.max(1, part.end - part.start)) * 100 }}></div>
+    <div class="band" class:new={isNew} style:left="{pct(part.start)}%" style:width="{w}%">
+      <div class="head" style:left="{((part.pos - part.start) / Math.max(1, part.end - part.start)) * 100}%"></div>
       {#if labels && n && w > 3.2}
         <span class="num">{String(n).padStart(2, '0')}</span>
       {/if}
       {#if isNew}
-        <div class="flash" use:flash></div>
-        <div class="cut" use:cut></div>
+        <div class="flash"></div>
+        <div class="cut"></div>
       {/if}
     </div>
   {/each}
@@ -64,7 +63,11 @@
   .band {
     box-sizing: border-box;
   }
+  .band, .hole {
+    transition: left 260ms linear, width 260ms linear;
+  }
   .head {
+    transition: left 260ms linear;
     position: absolute;
     top: 0;
     bottom: 0;
@@ -84,11 +87,15 @@
     pointer-events: none;
   }
   .flash {
+    opacity: 0;
+    animation: flash 1600ms ease-out;
     position: absolute;
     inset: 0;
     background: var(--alert);
   }
   .cut {
+    opacity: 0;
+    animation: cut 900ms cubic-bezier(0.16, 1, 0.3, 1);
     position: absolute;
     left: -1px;
     top: -2px;
@@ -96,6 +103,13 @@
     width: 2px;
     background: var(--alert);
     transform-origin: top;
+  }
+  @keyframes flash {
+    from { opacity: .95; }
+  }
+  @keyframes cut {
+    from { transform: scaleY(0); opacity: 1; }
+    to { transform: scaleY(1); opacity: 0; }
   }
 
   /* On glass: loaded bytes ivory, missing bytes smoked, each live part framed. */
@@ -118,15 +132,15 @@
     padding: 1px 3px;
   }
 
-  /* On the ivory pass: loaded bytes print as the scannable block. */
+  /* The compact download map uses a striped fill for bytes already on disk. */
   .paper .loaded {
     background: repeating-linear-gradient(
       90deg,
-      var(--ivory) 0 2px,
+      var(--ok) 0 2px,
       transparent 2px 3px,
-      var(--ivory) 3px 4px,
+      var(--ok) 3px 4px,
       transparent 4px 6px,
-      var(--ivory) 6px 9px,
+      var(--ok) 6px 9px,
       transparent 9px 10px
     );
   }
@@ -138,7 +152,7 @@
     border-left: 1px solid var(--ivory);
   }
   .paper .head {
-    background: #d3480f;
+    background: var(--cyan);
     width: 3px;
   }
   .paper .num {

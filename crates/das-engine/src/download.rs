@@ -181,6 +181,17 @@ impl DownloadHandle {
             })
             .collect();
         segments.sort_by_key(|v| v.start);
+        self.snapshot_with_segments(segments)
+    }
+
+    /// The tray needs progress and metadata but no per-connection display data.
+    /// Avoid locking every segment, copying it and sorting it four times a second.
+    pub fn summary(&self) -> Snapshot {
+        self.snapshot_with_segments(Vec::new())
+    }
+
+    fn snapshot_with_segments(&self, segments: Vec<SegmentView>) -> Snapshot {
+        let s = &self.shared;
         let m = s.meta.lock();
         Snapshot {
             phase: m.phase,

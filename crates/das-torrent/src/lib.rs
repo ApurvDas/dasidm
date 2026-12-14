@@ -408,7 +408,7 @@ impl Torrents {
 
     pub fn stats(&self, hash: &str) -> Option<Stats> {
         let h = self.handle(hash)?;
-        let s = h.stats();
+        let s = h.stats_without_file_progress();
         let live = s.live.as_ref();
         let peers = live.map(|l| &l.snapshot.peer_stats);
         let mib = |m: f64| (m * 1024.0 * 1024.0).round() as u64;

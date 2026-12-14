@@ -345,7 +345,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     case 'add_download': {
       const req = args.req as AddRequest;
       const name = req.fileName || decodeURIComponent(new URL(req.url).pathname.split('/').pop() || 'download');
-      const it = item({ id: `n${Date.now()}`, fileName: name, status: 'downloading', category: 'other', size: 734 * MB, addedAt: Date.now(), url: req.url });
+      const it = item({ id: `n${Date.now()}`, fileName: name, status: req.start ? 'downloading' : 'paused', category: 'other', size: 734 * MB, addedAt: Date.now(), url: req.url });
       addSim(it, 11 * MB, req.connections ?? 16);
       emit({ type: 'upsert', item: { ...it } });
       return it as T;
@@ -378,7 +378,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       const req = args.req as AddVideoRequest;
       const audio = req.option.choice.kind === 'audio';
       const it = item({
-        id: `n${Date.now()}`, fileName: `${req.title}.${req.option.ext}`, status: 'downloading', category: audio ? 'music' : 'video',
+        id: `n${Date.now()}`, fileName: `${req.title}.${req.option.ext}`, status: req.start ? 'downloading' : 'paused', category: audio ? 'music' : 'video',
         size: req.option.size ?? 200 * MB, addedAt: Date.now(), url: req.url, kind: 'video', connections: 1,
         media: { title: req.title, quality: req.option.label, format: req.option.ext.toUpperCase(), audioOnly: audio, duration: req.duration ?? null, channel: req.channel ?? null, site: req.site ?? null, thumb: true },
       });
@@ -422,7 +422,6 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     case 'replace_tracker':
       mockTrackers = mockTrackers.map((t) => (t.url === args.old ? { ...t, url: args.new, state: 'notContacted', seeders: null, leechers: null, peers: 0, message: null } : t));
       return undefined as T;
-    case 'find_more_peers':
     case 'music_lookup': {
       await new Promise((r) => setTimeout(r, 600));
       const u = String((args as { url: string }).url);
@@ -479,6 +478,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       return undefined as T;
     case 'upload_status':
       return { peakBps: 1_450_000, learnedSeconds: 600, learnSeconds: 60, capBps: 1_160_000 } as T;
+    case 'find_more_peers':
     case 'public_trackers': {
       await new Promise((r) => setTimeout(r, 700));
       const list = ['udp://tracker.example-public.org:1337/announce', 'udp://open.example-tracker.net:6969/announce', 'https://tracker.example-best.io:443/announce'];
@@ -520,6 +520,12 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     case 'pick_torrent_file':
       return 'C:\\Users\\you\\Downloads\\open-movies.torrent' as T;
     case 'register_torrent_handler':
+      return undefined as T;
+    case 'pause_all':
+      set(items.filter(i => i.status === 'downloading' || i.status === 'queued').map(i => i.id), 'paused');
+      return undefined as T;
+    case 'resume_all':
+      set(items.filter(i => i.status === 'paused').map(i => i.id), 'queued');
       return undefined as T;
     case 'pause':
       // A finished torrent only stops seeding; it stays finished.

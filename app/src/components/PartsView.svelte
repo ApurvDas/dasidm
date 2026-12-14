@@ -1,14 +1,14 @@
 <script lang="ts">
   // A departures board for one file: every connection is a row, in file order.
   import { app } from '../lib/state.svelte';
-  import { arrive, closeRow, glide, openRow } from '../lib/motion';
+  import { arrive, closeRow, openRow } from '../lib/motion';
   import { bytes, doneAt, percent, speed } from '../lib/format';
   import PartsMap from './PartsMap.svelte';
   import Icon from '../lib/Icon.svelte';
   import type { PartView } from '../lib/types';
 
-  const item = $derived(app.selected ? app.items[app.selected] : null);
-  const p = $derived(item ? app.progress[item.id] : undefined);
+  const item = $derived(app.selected ? app.items.get(app.selected) : null);
+  const p = $derived(item ? app.progress.get(item.id) : undefined);
   const meta = $derived(item ? app.partMeta[item.id] : undefined);
   // A part that just finished stays one beat at 100% before its row closes.
   let ghosts = $state<Record<number, PartView>>({});
@@ -65,11 +65,11 @@
     <PartsMap {p} fallback={size ? loaded / size : 0} height={64} labels />
     <p class="explain">
       DasIDM splits the file into parts and loads them on separate connections at the same time. When a line finishes early it takes over
-      half of the biggest part that is left; the split flashes orange.
+      half of the biggest part that is left; the split flashes green.
     </p>
   </div>
 
-  <div class="cols cap" role="row">
+  <div class="cols cap">
     <span>Part</span><span>Range</span><span>Loaded</span><span class="r">Done</span><span class="r">Speed</span>
   </div>
   <div class="rows" role="list">
@@ -87,7 +87,7 @@
           {/if}
         </span>
         <span class="track">
-          <span class="fill" use:glide={{ prop: 'width', value: ((part.pos - part.start) / len) * 100 }}></span>
+          <span class="fill" style:width="{((part.pos - part.start) / len) * 100}%"></span>
         </span>
         <span class="r pc">{part.pos >= part.end ? 100 : Math.min(99, Math.floor(((part.pos - part.start) / len) * 100))}%</span>
         <span class="r">{speed(part.speed)}</span>
@@ -127,7 +127,7 @@
   header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) repeat(5, auto);
-    gap: 26px;
+    gap: 14px;
     align-items: end;
     padding-bottom: 14px;
   }
@@ -137,7 +137,7 @@
   h2 {
     font-family: var(--gothic);
     font-weight: 700;
-    font-size: 34px;
+    font-size: 22px;
     line-height: 1;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -162,7 +162,7 @@
   .big {
     font-family: var(--gothic);
     font-weight: 600;
-    font-size: 34px;
+    font-size: 22px;
     line-height: 0.9;
     white-space: nowrap;
   }
@@ -178,7 +178,7 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.55;
+    opacity: 1;
   }
   .mapwrap {
     display: flex;
@@ -249,8 +249,8 @@
     transition: background 600ms var(--ease), box-shadow 600ms var(--ease);
   }
   .row.new {
-    background: rgb(255 105 46 / 0.1);
-    box-shadow: inset 0 0 0 1px rgb(255 105 46 / 0.45);
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1px var(--cyan);
   }
   .no {
     font-family: var(--gothic);
@@ -296,12 +296,13 @@
     overflow: hidden;
   }
   .fill {
+    transition: width 260ms linear;
     position: absolute;
     left: 0;
     top: 0;
     bottom: 0;
-    background: var(--ivory);
-    border-right: 2px solid var(--alert);
+    background: var(--ok);
+    border-right: 2px solid var(--cyan);
   }
   .pc {
     color: var(--fog);
@@ -321,7 +322,7 @@
     }
     .big,
     h2 {
-      font-size: 28px;
+      font-size: 20px;
     }
     .legend {
       display: none;

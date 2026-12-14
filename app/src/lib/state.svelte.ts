@@ -1,25 +1,26 @@
 import { api } from './api';
+import { SvelteMap } from 'svelte/reactivity';
 import type { CoreEvent, ItemView, PendingAdd, Progress, Settings, Status, ToolsStatus, Totals } from './types';
 
 export type Filter = 'all' | 'active' | 'queued' | 'paused' | 'done' | 'failed';
-export type SortKey = 'name' | 'type' | 'size' | 'status' | 'added';
+export type SortKey = 'eta' | 'name' | 'type' | 'size' | 'status' | 'added';
 
 const HISTORY = 240; // 60 s at 4 Hz
 
 export const app = $state({
-  items: {} as Record<string, ItemView>,
-  progress: {} as Record<string, Progress>,
+  // Backend events replace whole snapshots. Track keys, not every field of every file.
+  items: new SvelteMap<string, ItemView>(),
+  progress: new SvelteMap<string, Progress>(),
   totals: { speed: 0, active: 0, queued: 0, remainingBytes: 0, eta: null } as Totals,
-  history: [] as number[],
   /** Rows that changed and have not been looked at yet (stay lit). */
   lit: {} as Record<string, 'moved' | 'done' | 'failed'>,
   selected: null as string | null,
   filter: 'all' as Filter,
   category: 'all',
   search: '',
-  sort: { key: 'added' as SortKey, desc: true },
+  sort: { key: 'eta' as SortKey, desc: false },
   settings: null as Settings | null,
-  panel: 'pass' as 'pass' | 'settings',
+  panel: 'pass' as 'pass' | 'settings' | 'details',
   adding: false as boolean | string,
   /** What came with the link being added (Firefox's headers, its file name and size). */
   addFrom: null as PendingAdd | null,
@@ -48,6 +49,27 @@ export const app = $state({
   thumbs: {} as Record<string, string>,
 });
 
+// One reactive update per tick, instead of shifting 240 reactive array entries.
+let samples = $state.raw<number[]>([]);
+export function speedHistory() { return samples; }
+
+// Compute once per queue change. Progress events leave this index intact.
+const queue = $derived.by(() => {
+  const list = Array.from(app.items.values());
+  const counts = { all: list.length, active: 0, queued: 0, paused: 0, done: 0, failed: 0, torrents: 0 };
+  const active: ItemView[] = [];
+  const waiting: ItemView[] = [];
+  for (const item of list) {
+    counts[item.status === 'downloading' ? 'active' : item.status]++;
+    if (item.kind === 'torrent') counts.torrents++;
+    if (item.status === 'downloading') active.push(item);
+    if (item.status === 'queued') waiting.push(item);
+  }
+  waiting.sort((a, b) => a.addedAt - b.addedAt);
+  return { list, counts, active, waiting };
+});
+export function queueSummary() { return queue; }
+
 const asked = new Set<string>();
 /** The thumbnail for a video item, fetched on first use. */
 export function thumbOf(item: ItemView): string | null {
@@ -56,7 +78,7 @@ export function thumbOf(item: ItemView): string | null {
   if (!asked.has(item.id)) {
     asked.add(item.id);
     api.thumbnail(item.id).then((t) => {
-      if (t) app.thumbs[item.id] = t;
+      if (t && app.items.has(item.id)) app.thumbs[item.id] = t;
     });
   }
   return null;
@@ -72,19 +94,22 @@ export interface PartMeta {
 
 /** Number new parts and detect splits: a new part starting where an existing part now ends was cut from it. */
 function trackParts(p: Progress) {
-  let meta = app.partMeta[p.id];
-  const first = !meta;
-  if (!meta) meta = app.partMeta[p.id] = { next: 1, nums: {}, fresh: {} };
-  const sorted = [...p.parts].sort((a, b) => a.start - b.start);
+  if (!p.parts.length) return;
+  const first = !app.partMeta[p.id];
+  if (first) app.partMeta[p.id] = { next: 1, nums: {}, fresh: {} };
+  // Read the reactive object back before assigning numbers, including on the first tick.
+  const meta = app.partMeta[p.id];
+  // The engine orders segments by start. Only new segments need numbering.
+  const sorted = p.parts.filter(part => meta.nums[part.start] === undefined).sort((a, b) => a.start - b.start);
   for (const part of sorted) {
-    if (meta.nums[part.start] !== undefined) continue;
     meta.nums[part.start] = meta.next++;
     if (first) continue; // initial set is not news
     const victim = p.parts.find((o) => o.end === part.start && o.start !== part.start);
     meta.fresh[part.start] = victim ? (meta.nums[victim.start] ?? 0) : 0;
     const key = part.start;
+    const id = p.id;
     setTimeout(() => {
-      const m = app.partMeta[p.id];
+      const m = app.partMeta[id];
       if (m) delete m.fresh[key];
     }, 2600);
   }
@@ -110,11 +135,12 @@ export function matchesFilter(s: Status, f: Filter) {
 function onEvent(e: CoreEvent) {
   switch (e.type) {
     case 'upsert': {
-      const prev = app.items[e.item.id];
-      app.items[e.item.id] = e.item;
+      const prev = app.items.get(e.item.id);
+      app.items.set(e.item.id, e.item);
       if (prev && prev.status !== e.item.status) {
         if (e.item.status === 'failed') app.lit[e.item.id] = 'failed';
-        if (e.item.status !== 'downloading') delete app.progress[e.item.id];
+        if (e.item.status !== 'downloading') app.progress.delete(e.item.id);
+        if (e.item.status === 'done') delete app.partMeta[e.item.id];
       }
       break;
     }
@@ -126,27 +152,31 @@ function onEvent(e: CoreEvent) {
       break;
     case 'removed':
       for (const id of e.ids) {
-        delete app.items[id];
-        delete app.progress[id];
+        app.items.delete(id);
+        app.progress.delete(id);
+        asked.delete(id);
         delete app.lit[id];
         delete app.partMeta[id];
         delete app.thumbs[id];
         if (app.selected === id) {
           app.selected = null;
+          if (app.panel === 'details') app.panel = 'pass';
           app.partsOpen = false;
         }
       }
       break;
     case 'progress': {
-      const next: Record<string, Progress> = {};
+      const active = new Set<string>();
       for (const p of e.items) {
-        next[p.id] = p;
+        active.add(p.id);
+        app.progress.set(p.id, p);
         trackParts(p);
       }
-      app.progress = next;
+      for (const id of app.progress.keys()) if (!active.has(id)) app.progress.delete(id);
       app.totals = e.totals;
-      app.history.push(e.totals.speed);
-      if (app.history.length > HISTORY) app.history.shift();
+      if (samples.length < HISTORY || !samples.every(s => s === e.totals.speed)) {
+        samples = [...samples.slice(1 - HISTORY), e.totals.speed];
+      }
       break;
     }
   }
@@ -161,14 +191,12 @@ export async function init() {
     api.toolsStatus().catch(() => null),
   ]);
   app.tools = tools;
-  const map: Record<string, ItemView> = {};
-  for (const i of list) map[i.id] = i;
-  app.items = map;
+  app.items = new SvelteMap(list.map(i => [i.id, i] as const));
   app.settings = settings;
   // A fresh install opens with the welcome tour; anyone who used DasIDM before never sees it.
   if (settings.welcomed === false) app.welcome = true;
   // The core kept the last minute while the window was closed; continue from it.
-  app.history = [...history.slice(-HISTORY), ...app.history].slice(-HISTORY);
+  samples = [...history.slice(-HISTORY), ...samples].slice(-HISTORY);
 }
 
 export function seen(id: string) {
@@ -176,6 +204,7 @@ export function seen(id: string) {
 }
 
 export function select(id: string | null) {
+  if (id !== app.selected) app.partsOpen = false;
   app.selected = id;
   app.panel = 'pass';
   if (id) seen(id);

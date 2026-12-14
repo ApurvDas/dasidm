@@ -649,6 +649,9 @@ fn main() {
                 let c = core.clone();
                 tauri::async_runtime::block_on(async move { c.set_settings(s) })?;
             }
+            // Firefox can launch just the tray helper. open_main enables display updates
+            // after the WebView exists, including when the user restores it later.
+            core.set_visible(false);
             tauri::async_runtime::spawn(core.clone().run());
             app.manage(App {
                 core,

@@ -42,6 +42,7 @@ struct Inner {
     emit: Emit,
     visible: AtomicBool,
     was_running: AtomicBool,
+    activity: tokio::sync::Notify,
     /// Last 60 s of total speed (4 samples per second), kept here because the window
     /// (and its memory) is destroyed whenever it closes.
     history: Mutex<std::collections::VecDeque<u64>>,
@@ -143,6 +144,7 @@ impl Manager {
                 emit,
                 visible: AtomicBool::new(true),
                 was_running: AtomicBool::new(false),
+                activity: tokio::sync::Notify::new(),
                 history: Mutex::new(std::collections::VecDeque::with_capacity(HISTORY)),
                 tools,
                 data_dir: data_dir.to_path_buf(),
@@ -162,19 +164,35 @@ impl Manager {
     pub async fn run(self) {
         self.inner.schedule();
         self.inner.start_torrents_if_needed();
-        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        let interval = Duration::from_millis(250);
+        let maintenance = Duration::from_secs(2);
+        let mut next = tokio::time::Instant::now() + maintenance;
+        let mut tick = tokio::time::interval(interval);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut n: u64 = 0;
+        tick.reset();
         loop {
-            tick.tick().await;
-            n += 1;
             let any_running = self.inner.progress_tick();
-            if any_running && n % 8 == 0 {
-                self.inner.checkpoint().await;
-            }
-            if n % 8 == 0 {
+            if tokio::time::Instant::now() >= next {
+                next += maintenance;
+                if next <= tokio::time::Instant::now() {
+                    next = tokio::time::Instant::now() + maintenance;
+                }
+                if any_running {
+                    self.inner.checkpoint().await;
+                }
                 self.inner.stop_idle_torrents().await;
                 self.inner.balance_bandwidth();
+            }
+            if any_running {
+                tick.tick().await;
+            } else {
+                // No animation ticks while idle. notify_one retains a permit if a job
+                // started between the state check and registering this waiter.
+                tokio::select! {
+                    _ = self.inner.activity.notified() => {}
+                    _ = tokio::time::sleep_until(next) => {}
+                }
+                tick.reset();
             }
         }
     }
@@ -627,6 +645,9 @@ impl Inner {
         for i in items {
             (self.emit)(CoreEvent::Upsert { item: ItemView::from(i) });
         }
+        if items.iter().any(|i| i.status == Status::Downloading || i.torrent.as_ref().is_some_and(|t| t.seeding)) {
+            self.activity.notify_one();
+        }
     }
 
     /// Start queued downloads up to the concurrency limit, in queue order.
@@ -868,19 +889,21 @@ impl Inner {
                     let queued = st.items.values().filter(|i| i.status == Status::Queued).count();
                     drop(st);
                     self.push_history(0);
-                    (self.emit)(CoreEvent::Progress { items: vec![], totals: Totals { queued, ..Totals::default() } });
+                    if visible {
+                        (self.emit)(CoreEvent::Progress { items: vec![], totals: Totals { queued, ..Totals::default() } });
+                    }
                 }
                 return false;
             }
             self.was_running.store(true, Ordering::Relaxed);
             let now = Instant::now();
-            let mut out = Vec::with_capacity(st.running.len());
+            let mut out = Vec::with_capacity(if visible { st.running.len() } else { 0 });
             let mut totals = Totals::default();
             let State { items, running, converting, .. } = &mut *st;
-            self.convert_progress(items, converting, &mut out);
+            self.convert_progress(items, converting, visible, &mut out);
             for (id, r) in running.iter_mut() {
                 let snap = match &r.job {
-                    Job::Http(h) => h.snapshot(),
+                    Job::Http(h) => if visible { h.snapshot() } else { h.summary() },
                     Job::Video(v) => {
                         let vs = v.state();
                         let Some(item) = items.get_mut(id) else { continue };
@@ -897,6 +920,9 @@ impl Inner {
                         totals.speed += speed;
                         totals.active += 1;
                         totals.remaining_bytes += left.unwrap_or(0);
+                        if !visible {
+                            continue;
+                        }
                         out.push(Progress {
                             id: id.clone(),
                             downloaded: item.downloaded,
@@ -940,9 +966,9 @@ impl Inner {
                 }
                 item.resumable = snap.resumable;
                 if let Some(path) = &snap.file_path {
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
                     if !name.is_empty() && name != item.file_name {
-                        item.file_name = name;
+                        item.file_name = name.into_owned();
                         item.category = categorize_with(&item.file_name, snap.content_type.as_deref()).to_string();
                         renamed.push(ItemView::from(&*item));
                     }
@@ -964,6 +990,9 @@ impl Inner {
                 totals.speed += speed;
                 totals.active += 1;
                 totals.remaining_bytes += left.unwrap_or(0);
+                if !visible {
+                    continue;
+                }
                 let (gaps, heads) = segment_map(&snap);
                 out.push(Progress {
                     id: id.clone(),
@@ -982,12 +1011,14 @@ impl Inner {
                 });
             }
             self.torrent_progress(items, visible, &mut out, &mut totals, &mut tchanged, &mut tcompleted);
-            for item in items.values().filter(|i| i.status == Status::Queued) {
-                totals.queued += 1;
-                totals.remaining_bytes += item.size.map(|s| s.saturating_sub(item.downloaded)).unwrap_or(0);
-            }
-            if totals.speed > 0 {
-                totals.eta = Some(totals.remaining_bytes / totals.speed);
+            if visible {
+                for item in items.values().filter(|i| i.status == Status::Queued) {
+                    totals.queued += 1;
+                    totals.remaining_bytes += item.size.map(|s| s.saturating_sub(item.downloaded)).unwrap_or(0);
+                }
+                if totals.speed > 0 {
+                    totals.eta = Some(totals.remaining_bytes / totals.speed);
+                }
             }
             (out, totals)
         };

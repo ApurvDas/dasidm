@@ -178,6 +178,7 @@ impl Inner {
         let on_file: Arc<dyn Fn(FileOutcome) + Send + Sync> = Arc::new(move |o| me.convert_file_done(&id2, o));
         let job = ConvertJob::start(self.tools.ffmpeg(), self.tools.ffprobe(), spec, parallel(), on_file);
         self.state.lock().converting.insert(id.clone(), job.clone());
+        self.activity.notify_one();
         let me = self.clone();
         tokio::spawn(async move {
             let end = job.wait().await;
@@ -247,11 +248,14 @@ impl Inner {
     }
 
     /// Live progress for the running batch.
-    pub(super) fn convert_progress(&self, items: &mut HashMap<String, Item>, converting: &HashMap<String, ConvertJob>, out: &mut Vec<Progress>) {
+    pub(super) fn convert_progress(&self, items: &mut HashMap<String, Item>, converting: &HashMap<String, ConvertJob>, visible: bool, out: &mut Vec<Progress>) {
         for (id, job) in converting {
             let Some(item) = items.get_mut(id) else { continue };
             let Some(spec) = item.convert.as_ref() else { continue };
             item.downloaded = done_bytes(item.size, spec, job.live_seconds());
+            if !visible {
+                continue;
+            }
             out.push(Progress {
                 id: id.clone(),
                 downloaded: item.downloaded,

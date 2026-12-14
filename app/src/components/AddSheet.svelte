@@ -240,7 +240,11 @@
   let sheet = $state<HTMLDivElement>();
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+      return;
+    }
     if (e.key === 'Tab' && sheet) {
       // Keep focus inside the sheet.
       const f = [...sheet.querySelectorAll<HTMLElement>('input:not([type=radio]), input[type=radio]:checked, select, button:not([disabled])')];
@@ -253,7 +257,7 @@
         f[0]?.focus();
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') {
       e.preventDefault();
       submit(true);
     }
@@ -266,6 +270,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="scrim" onpointerdown={close}></div>
 <div class="sheet" bind:this={sheet} role="dialog" aria-modal="true" aria-label="Add a download" tabindex="-1" onkeydown={onKey}>
+  <header>
+    <h2 class="glitch">Add URL</h2>
+    <button class="btn ghost" aria-label="Close add dialog" onclick={close}><Icon name="close" /></button>
+  </header>
   <div class="caprow">
     <label class="cap" for="add-url">Link to download</label>
     {#if app.addQueue.length}<span class="more">{app.addQueue.length} more waiting · next after this one</span>{/if}
@@ -379,17 +387,20 @@
 </div>
 
 <style>
+  header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line-strong); }
+  h2 { font-size: 17px; letter-spacing: .05em; }
   .scrim {
     position: fixed;
     inset: var(--title-height) 0 0;
-    background: rgb(0 0 0 / 0.35);
+    background: rgb(0 0 0 / 0.68);
     z-index: 20;
   }
   .sheet {
     position: fixed;
-    top: calc(var(--title-height) + 8px);
-    right: 14px;
-    width: 560px;
+    top: calc(50% + var(--title-height) / 2);
+    left: 50%;
+    translate: -50% -50%;
+    width: min(780px, 94vw);
     max-height: calc(100vh - var(--title-height) - 22px);
     overflow: auto;
     z-index: 21;
@@ -400,7 +411,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.48);
+    box-shadow: 0 20px 80px rgb(0 0 0 / .65), 0 0 26px rgb(0 255 0 / .08);
     border-top: 3px solid var(--alert);
     animation: drop 220ms var(--ease);
   }
@@ -516,7 +527,7 @@
     color: var(--ok);
   }
   .tag.no {
-    background: rgb(255 105 46 / 0.12);
+    background: var(--selected);
     color: var(--accent-text);
   }
   .bad {
@@ -561,6 +572,6 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.55;
+    opacity: 1;
   }
 </style>

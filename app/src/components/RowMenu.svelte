@@ -5,7 +5,7 @@
   import Icon from '../lib/Icon.svelte';
   import { app } from '../lib/state.svelte';
 
-  const item = $derived(app.menu ? app.items[app.menu.id] : null);
+  const item = $derived(app.menu ? app.items.get(app.menu.id) : null);
   const groups = $derived(item ? actionsFor(item) : []);
   let menu = $state<HTMLDivElement>();
   let pos = $state({ x: 0, y: 0 });
@@ -144,7 +144,7 @@
     padding: 1px 4px;
     border-radius: var(--radius);
     border: 1px solid currentColor;
-    opacity: 0.5;
+    opacity: 1;
   }
   .sep {
     height: 1px;

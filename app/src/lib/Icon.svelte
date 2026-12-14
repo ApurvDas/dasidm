@@ -1,6 +1,8 @@
 <script lang="ts">
   // One stroke family, 16px grid, 1.5px lines.
   const paths: Record<string, string> = {
+    clock: 'M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12M8 4v4l3 2',
+    theme: 'M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12M8 2v12M10 4v8M12 6v4',
     plus: 'M8 3v10M3 8h10',
     pause: 'M5.5 3.5v9M10.5 3.5v9',
     play: 'M5 3.5l7 4.5-7 4.5z',

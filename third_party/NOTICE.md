@@ -18,3 +18,5 @@ DasIDM changed these files (each change is a commit whose message starts with `r
   peers received, last and next announce).
 - On Windows, completed torrents close their cached file handles and seed with short-lived
   reads so installers can access the downloaded files and folders.
+- Aggregate torrent statistics can skip the copy of per-file progress. The files view
+  still uses the full statistics.

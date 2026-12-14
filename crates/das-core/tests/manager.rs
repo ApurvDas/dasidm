@@ -39,6 +39,69 @@ async fn server(size: usize) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_manager_wakes_in_tray_and_restores_live_progress() {
+    let data = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let m = Manager::open(data.path(), Arc::new(move |e| ev.lock().unwrap().push(e))).unwrap();
+    m.set_visible(false);
+    m.set_settings(Settings {
+        download_dir: downloads.path().to_string_lossy().into_owned(),
+        speed_limit: 512 * 1024,
+        ..Settings::default()
+    }).unwrap();
+    let task = tokio::spawn(m.clone().run());
+    let base = server(4 * 1024 * 1024).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(m.speed_history().is_empty());
+    let item = m.add(AddRequest {
+        url: format!("{base}/tray.zip"),
+        file_name: None,
+        save_dir: None,
+        connections: Some(2),
+        headers: vec![],
+        start: true,
+        allow_page: false,
+    }).unwrap();
+    // A new job wakes the loop well before its next two-second maintenance pass.
+    tokio::time::timeout(Duration::from_millis(1400), async {
+        while m.speed_history().is_empty() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    // Bytes count only after the engine flushes a buffer. At 512 KiB/s, filling
+    // two 512 KiB buffers takes longer than the wake-up assertion above.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !m.speed_history().iter().any(|&n| n > 0) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    assert!(m.get(&item.id).unwrap().downloaded > 0);
+    assert!(!events.lock().unwrap().iter().any(|e| matches!(e, CoreEvent::Progress { .. })));
+    m.set_visible(true);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !events.lock().unwrap().iter().any(|e| {
+            matches!(e, CoreEvent::Progress { items, .. } if items.iter().any(|i| i.id == item.id && !i.parts.is_empty()))
+        }) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let mut settings = m.settings();
+    settings.speed_limit = 0;
+    m.set_settings(settings).unwrap();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while m.get(&item.id).unwrap().status != Status::Done || m.speed_history().last() != Some(&0) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let bytes = std::fs::read(m.get(&item.id).unwrap().file_path.unwrap()).unwrap();
+    assert_eq!(bytes.len(), 4 * 1024 * 1024);
+    assert!(bytes.iter().enumerate().all(|(i, b)| *b == (i % 251) as u8));
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_download_complete_and_persist() {
     let data = tempfile::tempdir().unwrap();
     let downloads = tempfile::tempdir().unwrap();

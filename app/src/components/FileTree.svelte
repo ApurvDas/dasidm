@@ -43,6 +43,7 @@
 
   function build(list: TorrentFile[]): Folder {
     const top: Folder = { key: '', name: '', folders: [], files: [], all: [] };
+    const folders = new Map<string, Folder>();
     for (const f of list) {
       let parts = f.path.split(/[\\/]/).filter(Boolean);
       // A multi-file torrent's paths all start with its own folder; that is the top line.
@@ -53,10 +54,11 @@
       let key = '';
       for (const p of parts) {
         key += p + '\\';
-        let next = node.folders.find((d) => d.name === p);
+        let next = folders.get(key);
         if (!next) {
           next = { key, name: p, folders: [], files: [], all: [] };
           node.folders.push(next);
+          folders.set(key, next);
         }
         node = next;
         node.all.push(f);

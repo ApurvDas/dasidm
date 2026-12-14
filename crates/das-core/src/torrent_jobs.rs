@@ -147,6 +147,7 @@ impl Manager {
             view
         };
         (self.inner.emit)(CoreEvent::Upsert { item: view.clone() });
+        self.inner.activity.notify_one();
         self.inner.refresh_trackers(&view.id);
         Ok(view)
     }
@@ -380,7 +381,7 @@ impl Inner {
         if !self.torrents.is_started() {
             return;
         }
-        let settings = self.settings.read().clone();
+        let settings = self.settings.read();
         for item in items.values_mut() {
             // Work on the spec beside the item, then put it back before recording changes.
             let Some(mut t) = item.torrent.take() else { continue };
@@ -461,6 +462,9 @@ impl Inner {
             totals.active += 1;
             totals.remaining_bytes += left.unwrap_or(0);
         }
+        if !visible {
+            return (changed, completed);
+        }
         out.push(Progress {
             id: item.id.clone(),
             downloaded: item.downloaded,
@@ -482,7 +486,7 @@ impl Inner {
                 known_peers: s.known_peers,
                 checking: s.state == TState::Checking,
                 seeding: !downloading,
-                pieces: if visible { self.torrents.piece_map(&t.info_hash, PIECE_BUCKETS).unwrap_or_default() } else { vec![] },
+                pieces: self.torrents.piece_map(&t.info_hash, PIECE_BUCKETS).unwrap_or_default(),
             }),
         });
         (changed, completed)

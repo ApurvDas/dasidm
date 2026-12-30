@@ -92,11 +92,20 @@ impl TorrentStorage for FilesystemStorage {
     }
 
     fn ensure_file_length(&self, file_id: usize, len: u64) -> anyhow::Result<()> {
-        let f = &self.opened_files.get(file_id).context("no such file")?;
+        let file = self.opened_files.get(file_id).context("no such file")?;
+        let resize = |f: &std::fs::File| -> anyhow::Result<()> {
+            if f.metadata()?.len() != len {
+                f.set_len(len)?;
+            }
+            Ok(())
+        };
         #[cfg(windows)]
-        return f.with_write(|f| Ok(f.set_len(len)?));
+        return file.with_write(resize);
         #[cfg(not(windows))]
-        return Ok(f.lock_read()?.set_len(len)?);
+        {
+            let opened = file.lock_read()?;
+            resize(&opened)
+        }
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {

@@ -75,6 +75,7 @@ struct State {
 }
 
 /// A running download: a file through the engine, or a video link through yt-dlp.
+#[derive(Clone)]
 enum Job {
     Http(DownloadHandle),
     Video(VideoJob),
@@ -163,7 +164,8 @@ impl Manager {
     /// Must run on a tokio runtime; it also starts queued downloads.
     pub async fn run(self) {
         self.inner.schedule();
-        self.inner.start_torrents_if_needed();
+        let mut repair_scan = self.inner.scan_for_torrent_repairs(true);
+        let mut next_repair_scan = tokio::time::Instant::now() + Duration::from_secs(15);
         let interval = Duration::from_millis(250);
         let maintenance = Duration::from_secs(2);
         let mut next = tokio::time::Instant::now() + maintenance;
@@ -180,8 +182,14 @@ impl Manager {
                 if any_running {
                     self.inner.checkpoint().await;
                 }
-                self.inner.stop_idle_torrents().await;
+                if repair_scan.is_finished() {
+                    self.inner.stop_idle_torrents().await;
+                }
                 self.inner.balance_bandwidth();
+                if tokio::time::Instant::now() >= next_repair_scan && repair_scan.is_finished() {
+                    next_repair_scan = tokio::time::Instant::now() + Duration::from_secs(15);
+                    repair_scan = self.inner.scan_for_torrent_repairs(false);
+                }
             }
             if any_running {
                 tick.tick().await;
@@ -495,6 +503,32 @@ impl Manager {
         self.inner.schedule();
     }
 
+    /// Start one transfer immediately, even if all normal download slots are taken.
+    pub fn force_start(&self, id: &str) -> Result<(), String> {
+        let (item, job) = {
+            let mut st = self.inner.state.lock();
+            let item = st.items.get_mut(id).ok_or_else(|| "Download no longer exists".to_string())?;
+            if !matches!(item.kind, Kind::Http | Kind::Video) {
+                return Err("Force start is available for file and media downloads".into());
+            }
+            if !matches!(item.status, Status::Queued | Status::Paused | Status::Failed) {
+                return Ok(()); // Already started or finished.
+            }
+            if item.status != Status::Queued {
+                if let Some(video) = item.video.as_mut() {
+                    video.retries = 0;
+                }
+            }
+            let job = self.inner.start_transfer(&mut st, id);
+            (st.items[id].clone(), job)
+        };
+        self.inner.persist_and_emit(&[item]);
+        if let Some(job) = job {
+            self.inner.watch_transfer(id.to_owned(), job);
+        }
+        Ok(())
+    }
+
     pub fn pause_all(&self) {
         let ids: Vec<String> = self.inner.state.lock().items.keys().cloned().collect();
         self.pause(&ids);
@@ -655,6 +689,7 @@ impl Inner {
         self.schedule_converts();
         let max = self.settings.read().max_concurrent.max(1);
         let mut started = Vec::new();
+        let mut jobs = Vec::new();
         {
             let mut st = self.state.lock();
             if st.running.len() >= max {
@@ -681,36 +716,30 @@ impl Inner {
                     started.push(item.clone());
                     continue;
                 }
-                if item.kind == Kind::Video {
-                    let Some(spec) = item.video.clone() else { continue };
-                    if !self.tools.ready() {
-                        item.status = Status::Failed;
-                        item.error = Some("Video tools are not installed; add a video link to get them".into());
-                        started.push(item.clone());
-                        continue;
-                    }
-                    // yt-dlp works in a folder of its own: it skips (and with -x even deletes) any
-                    // file that already has the name it wants, so it never sees the user's files.
-                    let work = video_work_dir(&item.save_dir, &item.id);
-                    let _ = std::fs::create_dir_all(&work);
-                    hide(&Path::new(&item.save_dir).join(WORK_DIR));
-                    let args = video::download_args(&self.tools, &spec, &item.url, &work);
-                    let job = VideoJob::start(self.tools.yt_dlp(), args);
-                    item.status = Status::Downloading;
-                    item.error = None;
+                let job = self.start_transfer(&mut st, &id);
+                let item = &st.items[&id];
+                if item.status != Status::Queued {
                     started.push(item.clone());
-                    let (j, me, id2) = (job.clone(), self.clone(), id.clone());
-                    tokio::spawn(async move {
-                        let result = j.wait().await;
-                        me.finished_video(&id2, &j, result);
-                    });
-                    let downloaded = item.downloaded;
-                    st.running.insert(
-                        id,
-                        Running { job: Job::Video(job), last_bytes: downloaded, last_at: Instant::now(), speed: 0.0, parts: HashMap::new() },
-                    );
-                    continue;
                 }
+                if let Some(job) = job {
+                    jobs.push((id, job));
+                }
+            }
+        }
+        self.persist_and_emit(&started);
+        // Publish the start before observing completion, even for a fast failure.
+        for (id, job) in jobs {
+            self.watch_transfer(id, job);
+        }
+    }
+
+    fn start_transfer(&self, st: &mut State, id: &str) -> Option<Job> {
+        if st.running.contains_key(id) {
+            return None;
+        }
+        let item = st.items.get_mut(id)?;
+        let job = match item.kind {
+            Kind::Http => {
                 let req = DownloadRequest {
                     url: item.url.clone(),
                     headers: item.headers.clone(),
@@ -719,25 +748,51 @@ impl Inner {
                     connections: item.connections as usize,
                     allow_html: item.allow_html,
                 };
-                let handle = self.engine.start(req, item.resume.clone(), vec![]);
-                item.status = Status::Downloading;
-                item.error = None;
-                started.push(item.clone());
-                let h = handle.clone();
-                let me = self.clone();
-                let id2 = id.clone();
-                tokio::spawn(async move {
-                    let result = h.wait().await;
-                    me.finished(&id2, &h, result);
-                });
-                let downloaded = item.downloaded;
-                st.running.insert(
-                    id,
-                    Running { job: Job::Http(handle), last_bytes: downloaded, last_at: Instant::now(), speed: 0.0, parts: HashMap::new() },
-                );
+                Job::Http(self.engine.start(req, item.resume.clone(), vec![]))
             }
-        }
-        self.persist_and_emit(&started);
+            Kind::Video => {
+                let Some(spec) = item.video.as_ref() else {
+                    item.status = Status::Failed;
+                    item.error = Some("Video download options are missing".into());
+                    return None;
+                };
+                if !self.tools.ready() {
+                    item.status = Status::Failed;
+                    item.error = Some("Video tools are not installed; add a video link to get them".into());
+                    return None;
+                }
+                // Keep work files separate so yt-dlp can resume its own streams.
+                let work = video_work_dir(&item.save_dir, id);
+                let _ = std::fs::create_dir_all(&work);
+                hide(&Path::new(&item.save_dir).join(WORK_DIR));
+                let args = video::download_args(&self.tools, spec, &item.url, &work);
+                Job::Video(VideoJob::start(self.tools.yt_dlp(), args))
+            }
+            Kind::Torrent | Kind::Convert => return None,
+        };
+        item.status = Status::Downloading;
+        item.error = None;
+        st.running.insert(
+            id.to_owned(),
+            Running { job: job.clone(), last_bytes: item.downloaded, last_at: Instant::now(), speed: 0.0, parts: HashMap::new() },
+        );
+        Some(job)
+    }
+
+    fn watch_transfer(self: &Arc<Self>, id: String, job: Job) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            match job {
+                Job::Http(handle) => {
+                    let result = handle.wait().await;
+                    this.finished(&id, &handle, result);
+                }
+                Job::Video(job) => {
+                    let result = job.wait().await;
+                    this.finished_video(&id, &job, result);
+                }
+            }
+        });
     }
 
     fn finished(self: &Arc<Self>, id: &str, handle: &DownloadHandle, result: Result<das_engine::Completed, EngineError>) {

@@ -123,12 +123,136 @@ async fn torrent_item_lifecycle() {
     wait_for("session back for seeding", 15, || m.torrents_running()).await;
     assert!(m.torrent_trackers(&item.id).iter().any(|t| t.url.starts_with("udp://tracker.invalid")), "trackers kept across the stop");
 
+    // Deleting the payload while seeding must wake a full check in the existing torrent.
+    std::fs::remove_file(&path).unwrap();
+    wait_for("deleted torrent file repaired", 40, || {
+        m.get(&item.id).is_some_and(|i| i.status == Status::Done)
+            && std::fs::read(&path).is_ok_and(|bytes| bytes == data)
+    }).await;
+    assert!(m.torrent_trackers(&item.id).iter().any(|t| t.url.starts_with("udp://tracker.invalid")), "repair kept trackers");
+
+    // A same-length change does not trigger the automatic missing-file scan.
+    // The manual command must catch it by verifying the piece hashes.
+    let mut damaged = data.clone();
+    damaged[64 * 1024] ^= 1;
+    std::fs::write(&path, damaged).unwrap();
+    m.recheck_torrent(&item.id).await.unwrap();
+    wait_for("manually rechecked torrent repaired", 30, || {
+        m.get(&item.id).is_some_and(|i| i.status == Status::Done)
+            && std::fs::read(&path).is_ok_and(|bytes| bytes == data)
+    }).await;
+
     // Removing a finished torrent keeps its file unless asked.
     m.remove(&[item.id.clone()], false);
     assert!(m.get(&item.id).is_none());
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(std::path::Path::new(&path).exists());
     m.shutdown().await;
+    seeder.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn startup_repairs_missing_selected_torrent_files_without_rewriting_intact_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let seed = tmp.path().join("seed");
+    std::fs::create_dir(&seed).unwrap();
+    let payload = |salt: u8| (0..1024 * 1024).map(|n| ((n % 251) as u8).wrapping_add(salt)).collect::<Vec<_>>();
+    let intact = payload(1);
+    let missing = payload(2);
+    std::fs::write(seed.join("intact.bin"), &intact).unwrap();
+    std::fs::write(seed.join("missing.bin"), &missing).unwrap();
+    std::fs::write(seed.join("skipped.bin"), payload(3)).unwrap();
+
+    let seed_port = free_port();
+    let peers: Vec<u8> = [127, 0, 0, 1].into_iter().chain(seed_port.to_be_bytes()).collect();
+    let body = Arc::new([b"d8:completei1e10:incompletei0e8:intervali1e5:peers6:".as_slice(), &peers, b"e"].concat());
+    let app = axum::Router::new().route("/announce", get(move || { let b = body.clone(); async move { b.to_vec() } }));
+    let tl = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tracker = format!("http://{}/announce", tl.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(tl, app).await.unwrap() });
+    let made = librqbit::create_torrent(
+        &seed,
+        CreateTorrentOptions { name: None, trackers: vec![tracker], piece_length: Some(32 * 1024) },
+        &BlockingSpawner::new(2),
+    ).await.unwrap();
+    let torrent_file = tmp.path().join("multi.torrent");
+    std::fs::write(&torrent_file, made.as_bytes().unwrap()).unwrap();
+    let seeder = Session::new_with_opts(
+        seed.clone(),
+        SessionOptions {
+            dht: None, disable_trackers: true, disable_local_service_discovery: true, ipv4_only: true,
+            listen: Some(ListenerOptions { listen_addr: SocketAddr::from((Ipv4Addr::LOCALHOST, seed_port)), ipv4_only: true, ..Default::default() }),
+            ..Default::default()
+        },
+    ).await.unwrap();
+    let seed_handle = seeder.add_torrent(
+        AddTorrent::from_bytes(made.as_bytes().unwrap()),
+        Some(AddTorrentOptions { output_folder: Some(seed.to_string_lossy().into_owned()), overwrite: true, ..Default::default() }),
+    ).await.unwrap().into_handle().unwrap();
+    seed_handle.wait_until_completed().await.unwrap();
+
+    let data_dir = tmp.path().join("data");
+    let m = Manager::open(&data_dir, Arc::new(|_| {})).unwrap();
+    m.set_settings(Settings {
+        download_dir: tmp.path().join("Downloads").to_string_lossy().into_owned(),
+        torrent_dht: false, torrent_upnp: false, auto_public_trackers: false,
+        seed_ratio: 0.0,
+        ..m.settings()
+    }).unwrap();
+    let task = tokio::spawn(m.clone().run());
+    let preview = m.torrent_preview(None, Some(torrent_file.to_string_lossy().into_owned())).await.unwrap();
+    let only: Vec<_> = preview.files.iter().filter(|f| !f.path.ends_with("skipped.bin")).map(|f| f.index).collect();
+    assert_eq!(only.len(), 2);
+    let item = m.add_torrent(AddTorrentRequest {
+        info_hash: preview.info_hash, only_files: Some(only.clone()), extra_trackers: vec![], save_dir: None, start: false,
+    }).await.unwrap();
+    // Give the one-time initialization a chance to finish, then explicitly
+    // check the paused torrent and confirm it starts no network transfer.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match m.recheck_torrent(&item.id).await {
+            Ok(()) => break,
+            Err(err) if err.contains("already checking") && Instant::now() < deadline =>
+                tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(err) => panic!("could not recheck paused torrent: {err}"),
+        }
+    }
+    let paused = m.get(&item.id).unwrap();
+    assert_eq!(paused.status, Status::Paused);
+    assert_eq!(paused.downloaded, 0);
+    m.resume(std::slice::from_ref(&item.id));
+    wait_for("selected files downloaded", 45, || m.get(&item.id).unwrap().status == Status::Done).await;
+    m.pause(std::slice::from_ref(&item.id));
+    m.shutdown().await;
+    task.abort();
+    let output = std::path::PathBuf::from(m.get(&item.id).unwrap().file_path.unwrap());
+    let intact_file = output.join("intact.bin");
+    let missing_file = output.join("missing.bin");
+    let skipped_file = output.join("skipped.bin");
+    assert_eq!(std::fs::read(&intact_file).unwrap(), intact);
+    assert_eq!(std::fs::read(&missing_file).unwrap(), missing);
+    // Some storage backends leave a zero-byte placeholder for a skipped file.
+    if skipped_file.exists() {
+        std::fs::remove_file(&skipped_file).unwrap();
+    }
+    let modified = std::fs::metadata(&intact_file).unwrap().modified().unwrap();
+    std::fs::remove_file(&missing_file).unwrap();
+
+    let m = Manager::open(&data_dir, Arc::new(|_| {})).unwrap();
+    assert!(!m.get(&item.id).unwrap().torrent.unwrap().seeding);
+    let task = tokio::spawn(m.clone().run());
+    wait_for("missing file repaired on startup", 45, || {
+        m.get(&item.id).unwrap().status == Status::Done
+            && std::fs::read(&missing_file).is_ok_and(|bytes| bytes == missing)
+    }).await;
+    assert_eq!(std::fs::read(&intact_file).unwrap(), intact);
+    assert_eq!(std::fs::metadata(&intact_file).unwrap().modified().unwrap(), modified);
+    assert!(std::fs::metadata(skipped_file).map(|m| m.len()).unwrap_or(0) == 0);
+    assert_eq!(m.torrent_files(&item.id).1.unwrap(), only);
+    assert!(!m.get(&item.id).unwrap().torrent.unwrap().seeding, "repair kept the user's seeding choice");
+
+    m.shutdown().await;
+    task.abort();
     seeder.stop().await;
 }
 

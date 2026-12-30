@@ -20,3 +20,5 @@ DasIDM changed these files (each change is a commit whose message starts with `r
   reads so installers can access the downloaded files and folders.
 - Aggregate torrent statistics can skip the copy of per-file progress. The files view
   still uses the full statistics.
+- Missing files can trigger a full piece check while retaining the torrent's file selection
+  and trackers. Verification keeps files with the correct length intact.

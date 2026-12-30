@@ -41,6 +41,10 @@ export function actionsFor(item: ItemView): Action[][] {
         : { id: 'seed', label: 'Start seeding', icon: 'upload', run: () => run(api.seed([id])) },
     );
   }
+  if ((item.kind === 'http' || item.kind === 'video') &&
+      (item.status === 'queued' || item.status === 'paused' || item.status === 'failed')) {
+    main.push({ id: 'force-start', label: 'Force start', icon: 'bolt', run: () => run(api.forceStart(id)) });
+  }
 
   const more: Action[] = [{ id: 'folder', label: 'Show in folder', icon: 'folder', run: () => run(api.openFolder(id)) }];
   // Music you have: convert it to another format or quality.

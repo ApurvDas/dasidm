@@ -6,6 +6,7 @@
     plus: 'M8 3v10M3 8h10',
     pause: 'M5.5 3.5v9M10.5 3.5v9',
     play: 'M5 3.5l7 4.5-7 4.5z',
+    bolt: 'M9 1.5L3.5 9H7l-.5 5.5L12.5 7H9l.5-5.5z',
     stop: 'M4 4h8v8H4z',
     close: 'M4 4l8 8M12 4l-8 8',
     min: 'M3.5 8.5h9',

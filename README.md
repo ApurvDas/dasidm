@@ -10,9 +10,9 @@ A free download manager for Windows 10 and 11. Download files over multiple conn
 | :---: | :---: |
 | [![Eight connections downloading different ranges of the same file in Light mode](docs/screenshots/connections.png)](docs/screenshots/connections.png) | [![Torrent folders and individual files with checkboxes and progress in Mixed mode](docs/screenshots/torrent.png)](docs/screenshots/torrent.png) |
 
-*The screenshots show the 0.8.0 source build with sample downloads. The latest published installer may be an earlier version.*
+*The screenshots show DasIDM 0.8.0 with sample downloads.*
 
-The current desktop source is **0.8.2**. It fixes the Torrents sidebar highlight and includes 0.8.1's improvements to queue memory use and sorting. See the [fix history and benchmarks](docs/fix-history.md), the [0.8.0 design guide](DESIGN.md) and the [0.7.2 design archive](docs/design/0.7.2/README.md).
+**DasIDM 0.8.5** adds an on-demand torrent file check alongside automatic recovery. See the [fix history and benchmarks](docs/fix-history.md), the [0.8.0 design guide](DESIGN.md) and the [0.7.2 design archive](docs/design/0.7.2/README.md).
 
 ## Get started
 
@@ -41,6 +41,8 @@ Starting or resuming a public torrent fetches the full [ngosang tracker list](ht
 - **Settings → Torrents → Refresh public trackers on start and resume** controls automatic updates. It’s on by default.
 - **Trackers → Find more peers** checks the list on demand. **Ask all now** contacts the trackers already listed.
 - **Settings → Torrents** also controls upload speed, seeding limits, the incoming port, UPnP, DHT, and uTP.
+- DasIDM checks completed torrents on startup and periodically while running, including in the tray. If a selected file is missing or shorter than expected, DasIDM verifies the pieces on disk and downloads the missing or damaged pieces when peers are available.
+- Open a torrent and select **Recheck files** to verify its pieces immediately, even if the files have the expected size. A paused torrent stays paused until you resume it.
 
 ## Files and media
 
@@ -48,6 +50,7 @@ Starting or resuming a public torrent fetches the full [ngosang tracker list](ht
 | --- | --- |
 | Monitor a large file | Press **P** to see the byte range, speed, and progress of each connection. When a connection finishes early, it can take over part of the remaining work. |
 | Manage bandwidth | Set the speed limit, simultaneous downloads, and up to 32 connections per file in **Settings**. |
+| Start a download now | Select **Force start** in a queued, paused or failed file or media download's actions. It starts even when all download slots are full and reuses partial data when the source supports resuming. |
 | Save video or audio | Paste a supported video page link. Choose a resolution or audio only. On first use, DasIDM asks before fetching yt-dlp, FFmpeg, and Deno and checks the publishers’ SHA-256 lists. |
 | Find music to buy | Paste a Spotify or Amazon Music share link to look up the track and search download stores. |
 | Convert local music | Choose **Add URL → Convert music** or drop files onto the window. Export MP3, AAC, Opus, Ogg, ALAC, FLAC, or WAV and keep your originals. |

@@ -102,6 +102,76 @@ async fn idle_manager_wakes_in_tray_and_restores_live_progress() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn force_start_runs_one_transfer_without_waiting_for_a_slot() {
+    let data = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let m = Manager::open(data.path(), Arc::new(|_| {})).unwrap();
+    m.set_settings(Settings {
+        download_dir: downloads.path().to_string_lossy().into_owned(),
+        max_concurrent: 1,
+        speed_limit: 1024 * 1024,
+        ..Settings::default()
+    }).unwrap();
+    let task = tokio::spawn(m.clone().run());
+    let length = 12 * 1024 * 1024;
+    let base = server(length).await;
+    let add = |name| m.add(AddRequest {
+        url: format!("{base}/{name}"),
+        file_name: None,
+        save_dir: None,
+        connections: Some(1),
+        headers: vec![],
+        start: true,
+        allow_page: false,
+    }).unwrap().id;
+    let running = add("running.bin");
+    let waiting = add("waiting.bin");
+    let forced = add("force.bin");
+
+    assert_eq!(m.get(&forced).unwrap().status, Status::Queued);
+    m.force_start(&forced).unwrap();
+    m.force_start(&forced).unwrap(); // Repeated click cannot start a second job.
+    assert_eq!(m.get(&running).unwrap().status, Status::Downloading);
+    assert_eq!(m.get(&forced).unwrap().status, Status::Downloading);
+    assert_eq!(m.get(&waiting).unwrap().status, Status::Queued);
+    assert_eq!(m.settings().max_concurrent, 1);
+    assert_eq!(m.settings().speed_limit, 1024 * 1024);
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while m.get(&forced).unwrap().downloaded == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    m.pause(std::slice::from_ref(&forced));
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while m.get(&forced).unwrap().status != Status::Paused {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let partial = m.get(&forced).unwrap().downloaded;
+    assert!(partial > 0 && partial < length as u64);
+    m.resume(std::slice::from_ref(&forced));
+    assert_eq!(m.get(&forced).unwrap().status, Status::Queued);
+    m.force_start(&forced).unwrap();
+    assert_eq!(m.get(&forced).unwrap().status, Status::Downloading);
+    assert!(m.get(&forced).unwrap().downloaded >= partial);
+
+    m.set_settings(Settings { speed_limit: 0, ..m.settings() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while [&running, &waiting, &forced].iter().any(|id| m.get(id).unwrap().status != Status::Done) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let done = m.get(&forced).unwrap();
+    m.force_start(&forced).unwrap();
+    assert_eq!(m.get(&forced).unwrap().status, Status::Done);
+    let bytes = std::fs::read(done.file_path.unwrap()).unwrap();
+    assert_eq!(bytes.len(), length);
+    assert!(bytes.iter().enumerate().all(|(i, b)| *b == (i % 251) as u8));
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_download_complete_and_persist() {
     let data = tempfile::tempdir().unwrap();
     let downloads = tempfile::tempdir().unwrap();

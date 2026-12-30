@@ -393,6 +393,14 @@ impl ManagedTorrent {
                                         return Ok(());
                                     }
 
+                                    // A check started in paused mode has no peer
+                                    // stream. Resume may have been clicked since.
+                                    let peer_rx = if start_paused && !g.paused {
+                                        session.make_peer_rx_managed_torrent(&t, true)
+                                    } else {
+                                        peer_rx
+                                    };
+                                    let start_paused = g.paused;
                                     g.state = ManagedTorrentState::Paused(paused);
                                     t.state_change_notify.notify_waiters();
                                     _start(&t, peer_rx, start_paused, session, Some(g), token)
@@ -472,6 +480,26 @@ impl ManagedTorrent {
 
     pub fn is_paused(&self) -> bool {
         self.locked.read().paused
+    }
+
+    /// Reopen storage so the check sees the current files, including replacements.
+    pub(crate) fn prepare_recheck(&self) -> anyhow::Result<()> {
+        let mut g = self.locked.write();
+        if let ManagedTorrentState::Live(live) = &g.state {
+            g.state = ManagedTorrentState::Paused(live.pause()?);
+            g.paused = true;
+        }
+        anyhow::ensure!(
+            matches!(g.state, ManagedTorrentState::Paused(_) | ManagedTorrentState::Error(_)),
+            "torrent is already checking or is no longer managed"
+        );
+        let metadata = self.metadata.load_full().context("missing torrent metadata")?;
+        let files = self.shared.storage_factory.create_and_init(self.shared(), &metadata)?;
+        g.state = ManagedTorrentState::Initializing(Arc::new(TorrentStateInitializing::new(
+            self.shared.clone(), metadata, g.only_files.clone(), files, true,
+        )));
+        self.state_change_notify.notify_waiters();
+        Ok(())
     }
 
     /// Pause the torrent if it's live.

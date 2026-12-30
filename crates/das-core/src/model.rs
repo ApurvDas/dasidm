@@ -51,6 +51,9 @@ pub struct TorrentSpec {
     pub seed_since: Option<i64>,
     #[serde(default)]
     pub finished_once: bool,
+    /// Finish repairing data without re-enabling seeding if it was stopped.
+    #[serde(default)]
+    pub repair_stop_seeding: bool,
 }
 
 /// A download as stored in the database.

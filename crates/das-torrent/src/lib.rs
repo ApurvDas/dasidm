@@ -386,10 +386,56 @@ impl Torrents {
         let _busy = self.busy();
         let session = self.start().await?;
         let h = self.handle(hash).context("torrent not found")?;
-        if !matches!(h.stats().state, TorrentStatsState::Paused) {
-            return Ok(());
+        if h.is_paused() || matches!(h.stats_without_file_progress().state, TorrentStatsState::Error) {
+            return session.unpause(&h).await;
         }
-        session.unpause(&h).await
+        Ok(())
+    }
+
+    /// Check selected payload paths without opening or modifying the files.
+    pub fn needs_repair(&self, hash: &str, output: &Path, only: Option<&[usize]>) -> Result<bool> {
+        // A disconnected volume should not be treated as a deleted torrent.
+        if !output.ancestors().last().is_some_and(Path::is_dir) {
+            return Ok(false);
+        }
+        let missing = |index: usize, relative: &Path, size: u64, padding: bool| {
+            if padding || only.is_some_and(|files| !files.contains(&index)) {
+                return false;
+            }
+            match std::fs::metadata(output.join(relative)) {
+                Ok(meta) => meta.is_file() && meta.len() < size,
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            }
+        };
+        if let Some(handle) = self.handle(hash) {
+            if let Ok(found) = handle.with_metadata(|m| {
+                m.file_infos.iter().enumerate().any(|(index, f)| missing(index, &f.relative_filename, f.len, f.attrs.padding))
+            }) {
+                return Ok(found);
+            }
+        }
+        let hash_id = Id20::from_str(hash).map_err(|_| anyhow::anyhow!("bad info hash"))?;
+        let bytes = std::fs::read(self.dir.join("files").join(format!("{}.torrent", hash_id.as_string())))?;
+        let parsed = librqbit::torrent_from_bytes(&bytes)?;
+        anyhow::ensure!(parsed.info_hash == hash_id, "saved torrent metadata does not match");
+        let info = parsed.info.data.validate()?;
+        Ok(info.iter_file_details().enumerate().any(|(index, f)| missing(index, &f.filename.to_pathbuf(), f.len, f.attrs().padding)))
+    }
+
+    /// Let the initial check finish before replacing it with a full recheck.
+    pub async fn wait_for_initial_check(&self, hash: &str) {
+        let _busy = self.busy();
+        if let Some(handle) = self.handle(hash) {
+            let _ = handle.wait_until_initialized().await;
+        }
+    }
+
+    /// Recheck the existing torrent without forgetting its file selection or trackers.
+    pub fn recheck(&self, hash: &str, paused: bool) -> Result<()> {
+        let _busy = self.busy();
+        let session = self.current().context("torrent session is stopped")?;
+        let handle = self.handle(hash).context("torrent not found")?;
+        session.recheck(&handle, paused)
     }
 
     /// Forget a torrent; with `delete_files` its data goes too.

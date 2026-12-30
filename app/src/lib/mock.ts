@@ -492,6 +492,9 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       mockTrackers = mockTrackers.map((t) => (t.state === 'disabled' ? t : { ...t, state: 'updating' }));
       setTimeout(() => (mockTrackers = mockTrackers.map((t) => (t.state === 'updating' ? { ...t, state: t.url.includes('three') ? 'notWorking' : 'working', lastAnnounce: Date.now() } : t))), 1200);
       return undefined as T;
+    case 'recheck_torrent':
+      await new Promise<void>(resolve => setTimeout(resolve, 600));
+      return undefined as T;
     case 'torrent_files':
       if (args.id === 't2') return { files: [{ index: 0, path: 'field-recordings-48k.flac', size: 840 * MB, done: 840 * MB }], chosen: null } as T;
       // Chosen files keep filling, a few at a time, as peers send pieces.
@@ -542,6 +545,21 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     case 'restart':
       set(args.ids, 'queued');
       return undefined as T;
+    case 'force_start': {
+      const it = find(args.id);
+      if (!it || (it.kind !== 'http' && it.kind !== 'video') ||
+          !['queued', 'paused', 'failed'].includes(it.status)) return undefined as T;
+      it.status = 'downloading';
+      it.error = null;
+      if (it.size && !sims.some(s => s.item === it)) {
+        sims.push({
+          item: it, speed: 3 * MB, total: 1,
+          segs: [{ start: 0, pos: it.downloaded, end: it.size, speed: 0 }],
+        });
+      }
+      emit({ type: 'upsert', item: { ...it } });
+      return undefined as T;
+    }
     case 'remove':
       args.ids.forEach((id: string) => {
         const i = items.findIndex((x) => x.id === id);

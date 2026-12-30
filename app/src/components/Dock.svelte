@@ -13,7 +13,8 @@
   const fraction = $derived(item?.status === 'done' ? 1 : size ? loaded / size : 0);
   const pc = $derived(item?.status === 'done' ? 100 : percent(loaded, size));
   const actions = $derived(item ? actionsFor(item).flat() : []);
-  const secondary = $derived(actions.find(a => a.id === 'details' || a.id === 'restart' || a.id === 'convert'));
+  const secondary = $derived(actions.find(a => a.id === 'force-start') ??
+    actions.find(a => a.id === 'details' || a.id === 'restart' || a.id === 'convert'));
   const folder = $derived(actions.find(a => a.id === 'folder'));
 </script>
 

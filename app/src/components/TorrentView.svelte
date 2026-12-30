@@ -17,6 +17,8 @@
   const live = $derived(p?.torrent);
   const size = $derived(p?.size ?? item?.size ?? 0);
   const loaded = $derived(p?.downloaded ?? item?.downloaded ?? 0);
+  let requestingCheck = $state(false);
+  const checking = $derived(requestingCheck || !!live?.checking);
   // Opens on what is being downloaded; the Pass can ask for another tab.
   let tab = $state<'trackers' | 'files' | 'pieces'>(app.torrentTab);
 
@@ -142,6 +144,18 @@
   function close() {
     app.partsOpen = false;
   }
+
+  async function recheckFiles() {
+    if (!item || checking) return;
+    const wasPaused = item.status === 'paused';
+    requestingCheck = true;
+    try {
+      const ok = await run(api.recheckTorrent(item.id).then(() => true));
+      if (ok) toast(wasPaused ? 'Torrent files checked' : 'Torrent file check started');
+    } finally {
+      requestingCheck = false;
+    }
+  }
 </script>
 
 <section class="tview" use:arrive={{ y: 8 }} aria-label="Torrent {item?.fileName ?? ''}">
@@ -153,6 +167,10 @@
       {#if item}
         {@const quick = actionsFor(item)[0][0]}
         <button class="btn" onclick={() => quick.run()}>{quick.label}</button>
+        <button class="btn" onclick={recheckFiles} disabled={checking} aria-busy={checking}
+          title="Verify the pieces on disk. Paused torrents stay paused.">
+          <Icon name="check" />{checking ? 'Checking files…' : 'Recheck files'}
+        </button>
         <button class="btn" onclick={() => run(api.openFolder(item.id))}>Show in folder</button>
       {/if}
     </div>

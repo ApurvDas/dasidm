@@ -139,6 +139,7 @@ impl Manager {
                     seeding: false,
                     seed_since: None,
                     finished_once: false,
+                    repair_stop_seeding: false,
                 }),
             };
             let _ = self.inner.db.lock().save_item(&item);
@@ -239,6 +240,15 @@ impl Manager {
         self.inner.torrents.is_started()
     }
 
+    /// Verify a torrent on demand, keeping manually paused torrents paused.
+    pub async fn recheck_torrent(&self, id: &str) -> Result<(), String> {
+        let hash = self.hash_of(id)?;
+        if self.inner.torrents.stats(&hash).is_some_and(|s| s.state == TState::Checking) {
+            return Err("This torrent is already checking its files".into());
+        }
+        self.inner.repair_torrent(id, &hash, true).await.map_err(|e| friendly_torrent_error(&e))
+    }
+
     /// Upload a finished torrent to others again.
     pub fn seed(&self, ids: &[String]) {
         let mut changed = Vec::new();
@@ -265,6 +275,91 @@ impl Manager {
 impl Inner {
     pub(super) fn torrent_hash(&self, id: &str) -> Option<String> {
         self.state.lock().items.get(id)?.torrent.as_ref().map(|t| t.info_hash.clone())
+    }
+
+    pub(super) fn scan_for_torrent_repairs(self: &Arc<Self>, startup: bool) -> tokio::task::JoinHandle<()> {
+        let me = self.clone();
+        tokio::spawn(async move {
+            let finished: Vec<_> = me.state.lock().items.values()
+                .filter(|item| item.status == Status::Done)
+                .filter_map(|item| Some((item.id.clone(), item.torrent.as_ref()?.clone())))
+                .collect();
+            let tor = me.torrents.clone();
+            let repairs = tokio::task::spawn_blocking(move || {
+                finished.into_iter().filter(|(_, spec)| {
+                    // An earlier session restore may already have detected the loss
+                    // and recreated the files, so also check its verified state.
+                    tor.stats(&spec.info_hash).is_some_and(|s| !s.finished && matches!(s.state, TState::Paused | TState::Downloading))
+                        || tor.needs_repair(&spec.info_hash, Path::new(&spec.output_dir), spec.only_files.as_deref()).unwrap_or(false)
+                }).collect::<Vec<_>>()
+            }).await.unwrap_or_default();
+            if me.quitting.load(Ordering::Relaxed) {
+                return;
+            }
+            if startup {
+                me.start_torrents_if_needed();
+            }
+            for (id, spec) in repairs {
+                if me.quitting.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Err(e) = me.repair_torrent(&id, &spec.info_hash, false).await {
+                    tracing::warn!("torrent repair: {e:#}");
+                }
+            }
+        })
+    }
+
+    async fn repair_torrent(self: &Arc<Self>, id: &str, hash: &str, manual: bool) -> anyhow::Result<()> {
+        self.torrents.start().await?;
+        if self.torrents.stats(hash).is_none() {
+            self.readd_torrent(hash, true).await;
+        }
+        tokio::time::timeout(Duration::from_secs(120), self.torrents.wait_for_initial_check(hash)).await?;
+        let paused = {
+            let mut state = self.state.lock();
+            let Some(item) = state.items.get_mut(id) else { return Ok(()) };
+            if self.quitting.load(Ordering::Relaxed) || (!manual && item.status != Status::Done) {
+                return Ok(());
+            }
+            let Some(spec) = item.torrent.as_mut() else { return Ok(()) };
+            let paused = item.status == Status::Paused;
+            self.torrents.recheck(hash, paused)?;
+            item.error = None;
+            // A stopped completed torrent may fetch repair pieces, then stops
+            // seeding again. Keep the existing preference on a repeated check.
+            if item.status == Status::Done {
+                spec.repair_stop_seeding = !spec.seeding;
+            }
+            spec.finished_once = false;
+            spec.seeding = false;
+            if !paused {
+                item.status = Status::Downloading;
+                item.finished_at = None;
+            }
+            self.persist_and_emit(&[item.clone()]);
+            paused
+        };
+        if paused {
+            // The progress loop ignores paused items. Publish verified bytes
+            // here while respecting a Resume or Remove during the check.
+            self.torrents.wait_for_initial_check(hash).await;
+            let stats = self.torrents.stats(hash).ok_or_else(|| anyhow::anyhow!("Torrent is no longer loaded"))?;
+            if stats.state == TState::Error {
+                anyhow::bail!("{}", stats.error.unwrap_or_else(|| "Could not check torrent files".into()));
+            }
+            let mut state = self.state.lock();
+            if let Some(item) = state.items.get_mut(id).filter(|i| i.status == Status::Paused) {
+                item.downloaded = stats.downloaded;
+                if stats.total > 0 {
+                    item.size = Some(stats.total);
+                }
+                self.persist_and_emit(&[item.clone()]);
+            }
+        } else {
+            self.refresh_trackers(id);
+        }
+        Ok(())
     }
 
     /// Start the session when a torrent needs it, and put back any torrent it lost.
@@ -428,8 +523,8 @@ impl Inner {
         t.uploaded = s.uploaded;
         if s.finished && !t.finished_once {
             t.finished_once = true;
-            t.seeding = true;
-            t.seed_since = Some(now_ms());
+            t.seeding = !std::mem::take(&mut t.repair_stop_seeding);
+            t.seed_since = t.seeding.then(now_ms);
             item.status = Status::Done;
             item.finished_at = Some(now_ms());
             item.file_path = Some(if t.files > 1 {
@@ -439,6 +534,13 @@ impl Inner {
             });
             changed = true;
             completed = true;
+            if !t.seeding {
+                let (h, tor) = (t.info_hash.clone(), self.torrents.clone());
+                tokio::spawn(async move {
+                    let _ = tor.pause(&h).await;
+                });
+                return (changed, completed);
+            }
         }
         // Seeding limits.
         if item.status == Status::Done && t.seeding {

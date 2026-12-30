@@ -4,7 +4,7 @@
   import { bytes, doneAt, duration, host, percent, speed, when } from '../lib/format';
   import Icon from '../lib/Icon.svelte';
   import { CATEGORIES, category, typeIcon } from '../lib/types';
-  import { askRemove } from '../lib/actions';
+  import { actionsFor, askRemove } from '../lib/actions';
   import PartsMap from './PartsMap.svelte';
   import PieceMap from './PieceMap.svelte';
   import FileTree from './FileTree.svelte';
@@ -15,6 +15,7 @@
   import { clock } from '../lib/format';
 
   const item = $derived(app.selected ? app.items.get(app.selected) : null);
+  const forceStart = $derived(item ? actionsFor(item).flat().find(a => a.id === 'force-start') : undefined);
   const p = $derived(item ? app.progress.get(item.id) : undefined);
   const size = $derived(p?.size ?? item?.size ?? null);
   const loaded = $derived(p?.downloaded ?? item?.downloaded ?? 0);
@@ -190,6 +191,9 @@
         {#if !isTorrent}
           <button class="btn" onclick={() => act(() => api.restart([item.id]))}><Icon name="restart" />Start over</button>
         {/if}
+      {/if}
+      {#if forceStart}
+        <button class="btn" onclick={forceStart.run}><Icon name={forceStart.icon} />{forceStart.label}</button>
       {/if}
       {#if item.status === 'done'}
         <button class="btn primary" onclick={() => act(() => api.openFile(item.id))}><Icon name="open" />Open<kbd>Enter</kbd></button>

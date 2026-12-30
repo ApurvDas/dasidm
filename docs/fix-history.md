@@ -1,6 +1,24 @@
 # Windows and Firefox fix history
 
-Updated 14 December 2026.
+Updated 30 December 2026.
+
+## 0.8.5 Recheck torrent files on demand
+
+**Recheck files** in the torrent header verifies the pieces on disk. Completed and active torrents fetch the pieces they need when peers are available. Paused torrents update their verified progress and remain paused.
+
+The torrent tests check that a same-size file with damaged contents is repaired and that verification keeps paused torrents paused. The desktop test checks the button and its busy state at the minimum window size. All 65 Rust tests and 29 desktop UI tests passed for this release.
+
+## 0.8.4 Recover missing torrent files
+
+Completed torrents are checked at startup and periodically while DasIDM runs. A missing or shortened selected file triggers a full piece check, and the torrent resumes downloading the pieces it needs. The torrent keeps its file selection and trackers. Verified pieces are reused, and a torrent that had stopped seeding stays stopped after recovery.
+
+Loopback swarm tests cover a file deleted while seeding and a missing selected file at startup. The tests compare the recovered bytes and check that the intact file, skipped file selection and stopped-seeding state are preserved.
+
+## 0.8.3 Force start
+
+Use **Force start** on a queued, paused or failed file or media download to start it when the normal slots are full. Other downloads keep running and the saved concurrency limit stays in effect for automatic starts. Force start uses the existing resume data, bandwidth settings and pause controls. It applies to the current start. Torrents and local conversions use their own scheduling.
+
+A local HTTP test fills the only normal slot, force-starts a later item, pauses it, then starts it again from the saved progress. The test compares every byte of the completed file.
 
 ## 0.8.2 sidebar selection
 

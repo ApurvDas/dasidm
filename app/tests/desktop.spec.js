@@ -127,6 +127,25 @@ test('pause, resume, retry, bulk controls and removal confirmation', async ({pag
   await expect(row(page,'a2')).toHaveCount(0);
 });
 
+test('force start is available in the row menu and selected download controls', async ({ page }) => {
+  await open(page, 'select=b2');
+  const queued = row(page, 'b2');
+  await expect(queued).toHaveClass(/queued/);
+  await queued.locator('.pick').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Force start', exact: true }).click();
+  await expect(queued).toHaveClass(/downloading/);
+  await expect(row(page, 'a2')).toHaveClass(/downloading/);
+  await expect(button(page, 'Force start')).toHaveCount(0);
+  await page.locator('.dock').getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(queued).toHaveClass(/paused/);
+  await page.locator('.dock').getByRole('button', { name: 'Force start', exact: true }).click();
+  await expect(queued).toHaveClass(/downloading/);
+  await row(page, 'b1').locator('.pick').click();
+  await button(page, 'File details').click();
+  await button(page, 'Force start').click();
+  await expect(button(page, 'Force start')).toHaveCount(0);
+});
+
 test('queued Firefox handoffs, browse and keyboard add paused', async ({page}) => {
   await open(page, 'firefox=2');
   await expect(page.locator('#add-url')).toHaveValue(/part1/);
@@ -155,6 +174,18 @@ test('torrent picker and editable files', async ({page}) => {
   await page.locator('.tree input[type=checkbox]').last().click();
   await button(page,'Save choice').click();
   await expect(page.getByRole('status')).toContainText('saved');
+});
+
+test('recheck button stays available across torrent tabs and reports progress', async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 580 });
+  await open(page, 'select=t1&parts');
+  const recheck = button(page, 'Recheck files');
+  await expect(recheck).toBeVisible();
+  await page.getByRole('tab', { name: /Pieces/ }).click();
+  await recheck.click();
+  await expect(button(page, 'Checking files…')).toBeDisabled();
+  await expect(page.getByRole('status')).toContainText('Torrent file check started');
+  await expect(recheck).toBeEnabled();
 });
 
 test('torrent matrix, tracker controls and pieces', async ({page}) => {

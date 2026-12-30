@@ -1636,6 +1636,19 @@ impl Session {
         Ok(())
     }
 
+    /// Discard the saved piece map and verify pieces on disk.
+    pub fn recheck(self: &Arc<Self>, handle: &ManagedTorrentHandle, paused: bool) -> anyhow::Result<()> {
+        handle.prepare_recheck()?;
+        let peers = if paused { None } else { self.make_peer_rx_managed_torrent(handle, true) };
+        handle.start(peers, paused)?;
+        let session = self.clone();
+        let handle = handle.clone();
+        tokio::spawn(async move {
+            session.try_update_persistence_metadata(&handle).await;
+        });
+        Ok(())
+    }
+
     pub async fn update_only_files(
         self: &Arc<Self>,
         handle: &ManagedTorrentHandle,

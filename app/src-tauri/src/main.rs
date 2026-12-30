@@ -56,6 +56,11 @@ async fn resume(app: State<'_, App>, ids: Vec<String>) -> Res<()> {
 }
 
 #[tauri::command]
+async fn force_start(app: State<'_, App>, id: String) -> Res<()> {
+    app.core.force_start(&id)
+}
+
+#[tauri::command]
 async fn restart(app: State<'_, App>, ids: Vec<String>) -> Res<()> {
     app.core.restart(&ids);
     Ok(())
@@ -226,6 +231,11 @@ fn torrent_files(app: State<'_, App>, id: String) -> TorrentFiles {
 #[tauri::command]
 async fn set_torrent_files(app: State<'_, App>, id: String, only: Vec<usize>) -> Res<()> {
     app.core.set_torrent_files(&id, only).await
+}
+
+#[tauri::command]
+async fn recheck_torrent(app: State<'_, App>, id: String) -> Res<()> {
+    app.core.recheck_torrent(&id).await
 }
 
 #[tauri::command]
@@ -589,6 +599,7 @@ fn main() {
             add_download,
             pause,
             resume,
+            force_start,
             restart,
             remove,
             pause_all,
@@ -624,6 +635,7 @@ fn main() {
             reannounce,
             torrent_files,
             set_torrent_files,
+            recheck_torrent,
             seed,
             pick_torrent_file,
             register_torrent_handler,
